@@ -11,6 +11,7 @@ import { mergePresetVariables } from "@/lib/server-presets";
 import { recommendNodeId, nodeWarnings, nodeLoadLabel, type NodeLoad } from "@/lib/node-health";
 import { tagsFromInput, sortTags } from "@/lib/server-tags";
 import { connectInfoFor } from "@/lib/connect-info";
+import { validateModVariable } from "@/lib/custom-mods";
 
 interface AuthUser { id: number; username: string; role: string }
 interface GameDef { id: number; name: string; slug: string; defaultPort: number; iconEmoji: string | null }
@@ -19,7 +20,7 @@ interface NodeInfo { id: number; name: string; hostname: string; status: string;
 interface TemplateVar {
   name: string; description: string; env_variable: string; default_value: string;
   user_viewable: boolean; user_editable: boolean; rules: string; field_type: string;
-  enum_values?: Record<string, string>; category?: string;
+  enum_values?: Record<string, string>; category?: string; custom_input?: boolean;
 }
 interface Collaborator { id: number; userId: number; email: string | null; role: string; canTransfer: boolean; createdAt: string }
 interface BlueprintEntry { presetId: number; count: number; namePattern: string | null }
@@ -1351,6 +1352,7 @@ export default function ServersPanel({ user }: { user: AuthUser }) {
                     </div>
                   )}
                 </div>
+                <p className="text-xs text-text-muted">Looking for another mod? Where a custom mod option is available, enter its name and install its files manually. For other games, use the server file manager and follow the mod’s game-specific installation instructions.</p>
                 {varQuery && (
                   <p className="text-xs text-text-muted">
                     {visibleVars.length} match{visibleVars.length !== 1 ? "es" : ""} for “{varSearch.trim()}”
@@ -1395,7 +1397,7 @@ export default function ServersPanel({ user }: { user: AuthUser }) {
                       <button type="button" onClick={() => setSavePresetOpen(true)} title="Save this configuration as a reusable preset" className="px-3 py-2.5 gaming-chip rounded-lg text-sm font-medium">💾 Save as preset</button>
                     )}
                   </div>
-                  <button type="button" onClick={() => setWizardStep(2)} className="px-6 py-2.5 bg-accent hover:bg-accent-hover text-white rounded-lg text-sm font-medium">Next →</button>
+                  <button type="button" onClick={() => { const modError = validateModVariable(selectedGame?.slug ?? null, varValues); if (modError) { setError(modError); toast.error("Invalid mod", modError); return; } setError(""); setWizardStep(2); }} className="px-6 py-2.5 bg-accent hover:bg-accent-hover text-white rounded-lg text-sm font-medium">Next →</button>
                 </div>
               </div>
             )}
@@ -2192,7 +2194,7 @@ export default function ServersPanel({ user }: { user: AuthUser }) {
  * lost, and the caret jumped out of the field after a single character.
  * Hoisting it keeps the element identity stable across renders.
  */
-function VarField({
+export function VarField({
   v,
   value,
   onChange,
@@ -2204,15 +2206,27 @@ function VarField({
   inputCls: string;
 }) {
   const req = v.rules?.includes("required");
+  const [custom, setCustom] = useState(() => !!v.custom_input && !Object.hasOwn(v.enum_values || {}, value));
   const set = (nv: string) => onChange(v.env_variable, nv);
 
   if (v.field_type === "select" || (v.enum_values && Object.keys(v.enum_values).length > 0)) {
     return (
       <div>
         <label className="block text-xs font-medium text-text-secondary mb-1.5">{v.name}</label>
-        <select value={value} onChange={(e) => set(e.target.value)} className={inputCls} required={req}>
+        <select aria-label={v.name} value={v.custom_input && (custom || !Object.hasOwn(v.enum_values || {}, value)) ? "__custom_mod__" : value} onChange={(e) => {
+          if (v.custom_input && e.target.value === "__custom_mod__") { setCustom(true); set(""); }
+          else { setCustom(false); set(e.target.value); }
+        }} className={inputCls} required={req}>
           {Object.entries(v.enum_values || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          {v.custom_input && <option value="__custom_mod__">Custom…</option>}
         </select>
+        {v.custom_input && (custom || !Object.hasOwn(v.enum_values || {}, value)) && (
+          <div className="mt-2">
+            <label className="block text-xs font-medium text-text-secondary mb-1" htmlFor={`custom-${v.env_variable}`}>Custom mod {v.env_variable === "ET_MOD" ? "folder" : "name"}</label>
+            <input id={`custom-${v.env_variable}`} value={value} onChange={(e) => set(e.target.value)} className={inputCls} placeholder="Enter a mod name" maxLength={64} />
+            <p className="text-[10px] text-text-muted mt-1">Use letters, numbers, underscores or hyphens; start with a letter or number. Custom mods must be installed manually.</p>
+          </div>
+        )}
         {v.description && <p className="text-[10px] text-text-muted mt-1">{v.description}</p>}
       </div>
     );

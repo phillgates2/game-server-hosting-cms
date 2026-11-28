@@ -29,7 +29,7 @@ describe("VarField component identity", () => {
     // another component and will be re-created on every render.
     assert.match(
       src,
-      /^function VarField\(/m,
+      /^(?:export )?function VarField\(/m,
       "VarField must be declared at module scope so its type identity is stable"
     );
   });

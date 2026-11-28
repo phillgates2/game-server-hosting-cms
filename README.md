@@ -198,6 +198,7 @@ Then visit `http://your-server:3000` to finish setup in the install wizard.
 - **Stability history** — every crash, watchdog stop and auto-restart is recorded per server and shown in the Metrics view (14-day rolling window)
 - **Embeddable status** — CORS-open public JSON plus copy-paste iframe/widget snippets for community sites
 - **Server migration** — move a stopped server to any node with one button: archived on the source, streamed through the panel, unpacked on the destination, re-pointed in the database
+- **Custom mods** — in the server creation wizard, ET:Legacy and the Source mod-platform selector offer **Custom…**. For ET, enter the exact `fs_game` folder name, install the server, then upload the mod’s 32-bit Linux server files into that folder using the file manager before starting. Custom Source platforms must be installed and configured manually in the game’s addon directory; entering a name does not download or activate them. Other games use their own mod installation and configuration methods.
 - **SourceMod & Metamod:Source** — one option at setup installs the latest stable mod platform on TF2, CS:S, Garry's Mod and L4D2
 - **Public status links** — an unguessable share URL shows up/down + players to anyone, no account needed, plus an opt-in aggregated board at `/status`
 - **Scheduled-task Discord notifications** — cron restarts, backups, updates and commands post their outcome (including failures) to the server's webhook

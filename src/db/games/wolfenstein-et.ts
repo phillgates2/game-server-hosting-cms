@@ -18,8 +18,8 @@ export const wolfensteinET: GameTemplate = {
       ...COMMON_VARS,
 
       // ── Server Identity ──
-      V("Mod", "ET_MOD", "Server mod / fs_game folder to run", "legacy", {
-        required: false, type: "select", category: "Server Identity",
+      V("Mod", "ET_MOD", "Choose a mod or enter its fs_game folder. Custom mods must be installed manually into that folder after setup; third-party mods use the 32-bit engine.", "legacy", {
+        required: false, type: "select", category: "Server Identity", custom_input: true, rules: "required|string|max:64",
         enum_values: {
           "legacy": "ET:Legacy (default, 64-bit)",
           "jaymod": "Jaymod 2.2.0 (32-bit)",
@@ -451,7 +451,7 @@ case "\$ET_MOD" in
   etpub)  install_etpub ;;
   nitmod) install_nitmod ;;
   legacy) echo "  Using legacy mod with 64-bit ET:Legacy" ;;
-  *)      echo "  Unknown mod '\$ET_MOD' — defaulting to legacy" ; ET_MOD="legacy" ;;
+  *)      echo "  Custom mod: install its 32-bit server files manually into $ET_MOD/ before starting." ;;
 esac
 
 # ── Step 5: Create server.cfg ────────────────────────────────
