@@ -72,15 +72,13 @@ describe("parseMasterUrlList", () => {
 });
 
 describe("DEFAULT_MASTER_URLS", () => {
-  test("is the classic community list in sv_master order, 27900 preserved", () => {
+  test("is the live community list, without the dead master3.idsoftware.com", () => {
     const r = parseMasterUrlList(DEFAULT_MASTER_URLS);
     assert.equal(r.errors.length, 0);
     assert.deepEqual(r.masters, [
       { host: "etmaster.idsoftware.com", port: 27950 },
       { host: "master0.etmaster.net", port: 27950 },
-      { host: "master3.idsoftware.com", port: 27950 },
       { host: "wolfmaster.idsoftware.com", port: 27950 },
-      { host: "master3.idsoftware.com", port: 27900 },
       { host: "master.etlegacy.com", port: 27950 },
     ]);
   });

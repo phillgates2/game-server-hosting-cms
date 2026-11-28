@@ -6,6 +6,25 @@ All notable changes to GameServer Manager are documented here.
 
 ## [Unreleased]
 
+### 🐺 Wolfenstein: ET — master server defaults match what ET:Legacy actually uses
+
+Every ET server logged `sv_master2 is write protected` and repeated
+`Couldn't resolve address: master3.idsoftware.com` lines on start and shutdown.
+
+- **`master3.idsoftware.com` is gone** (both the 27950 and 27900 entries). It no
+  longer resolves, so it has been removed from the template defaults and from
+  the Discord `!etallofoz` discovery list.
+- **`sv_master2` is no longer written.** ET:Legacy locks it to
+  `master.etlegacy.com` at startup, so the panel's value was always ignored.
+  The `master0.etmaster.net` default moves to `sv_master3`.
+- **`sv_master6` is no longer written.** ET:Legacy only sends heartbeats to
+  `sv_master1`–`5`. Its old value, `master.etlegacy.com`, is already covered by
+  the locked `sv_master2`.
+- Result: slots 1/3/4/5 default to `etmaster.idsoftware.com`,
+  `master0.etmaster.net`, `wolfmaster.idsoftware.com` and empty (unused).
+  This applies to new installs. Existing `server.cfg` files keep their old
+  lines until edited.
+
 ### 🧭 Discord settings: a guided setup instead of one long credential form
 
 - **Settings → Discord** is now split into **Setup guide**, **Notifications**,
