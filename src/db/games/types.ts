@@ -129,6 +129,7 @@ export interface TemplateVariable {
   subcategory?: string;
   keywords?: string;
   enum_values?: Record<string, string>;
+  custom_input?: boolean;
   min_value?: number;
   max_value?: number;
   param_field_name?: string;
@@ -152,6 +153,7 @@ export interface VariableOptions {
   subcategory?: string;
   keywords?: string;
   enum_values?: Record<string, string>;
+  custom_input?: boolean;
   min_value?: number;
   max_value?: number;
   param_field_name?: string;
@@ -229,6 +231,7 @@ export function V(
     subcategory: opts.subcategory,
     keywords: opts.keywords,
     enum_values: opts.enum_values,
+    custom_input: opts.custom_input,
     min_value: opts.min_value,
     max_value: opts.max_value,
     param_field_name: opts.param_field_name,

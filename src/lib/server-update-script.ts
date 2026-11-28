@@ -1,3 +1,4 @@
+import { validateModVariable } from "./custom-mods";
 import { getTemplateBySlug } from "../db/seeds";
 
 interface UpdateServer {
@@ -45,6 +46,8 @@ export function buildTemplateUpdateScript(server: UpdateServer): string | null {
     INSTALL_PATH: server.installPath,
     STEAMCMD_PATH: server.steamcmdPath?.trim() || "/opt/steamcmd",
   };
+  const modError = validateModVariable(server.gameSlug, variables);
+  if (modError) throw new Error(modError);
   for (const def of template?.variables ?? []) {
     if (def.field_type !== "checkbox" || !["0", "1"].includes(def.default_value)) continue;
     const value = variables[def.env_variable] ?? def.default_value;

@@ -11,6 +11,7 @@ import { mkdir } from "node:fs/promises";
 import { apiError } from "@/lib/api-error";
 import { validatePorts, parsePort, withinServerQuota } from "@/lib/server-lifecycle";
 import { createLogger } from "@/lib/logger";
+import { validateModVariable } from "@/lib/custom-mods";
 import { oncePerProcess } from "@/lib/once-per-process";
 
 const log = createLogger("servers");
@@ -139,6 +140,9 @@ export async function POST(req: NextRequest) {
     if (!game) {
       return NextResponse.json({ error: "Selected game not found" }, { status: 404 });
     }
+
+    const modError = validateModVariable(game.slug, { ...(body.config && typeof body.config === "object" ? body.config : {}), ...(body.variables && typeof body.variables === "object" ? body.variables : {}) });
+    if (modError) return NextResponse.json({ error: modError }, { status: 400 });
 
     const [node] = await db
       .select({ isLocal: nodes.isLocal, gameServerPath: nodes.gameServerPath, maintenanceMode: nodes.maintenanceMode })

@@ -26,9 +26,10 @@ export const SOURCE_GAME_DIRS: Record<string, string> = {
 /** The "Modding" option group: one choice, no ambiguity about dependencies. */
 export function sourceModVariables(): TemplateVariable[] {
   return group("Modding", [
-    V("Mod Platform", "MOD_PLATFORM", "Install a mod platform during setup. SourceMod includes Metamod:Source, which it requires.", "none", {
+    V("Mod Platform", "MOD_PLATFORM", "Install a mod platform during setup. SourceMod includes Metamod:Source. Custom platforms must be installed and configured manually after setup.", "none", {
       required: false,
       type: "select",
+      custom_input: true, rules: "required|string|max:64",
       enum_values: {
         none: "None — vanilla server",
         metamod: "Metamod:Source (plugin loader only)",
@@ -46,6 +47,9 @@ export function sourceModVariables(): TemplateVariable[] {
 export function sourceModInstallBlock(gameDir: string): string {
   return `## ── Mod platform (Metamod:Source / SourceMod) ──────────────────────────
 MOD_PLATFORM="{{MOD_PLATFORM}}"
+if [ "$MOD_PLATFORM" != "none" ] && [ "$MOD_PLATFORM" != "metamod" ] && [ "$MOD_PLATFORM" != "sourcemod" ]; then
+  echo "Custom platform $MOD_PLATFORM: install and configure it manually in ${gameDir}/."
+fi
 if [ "$MOD_PLATFORM" = "metamod" ] || [ "$MOD_PLATFORM" = "sourcemod" ]; then
   MMS_BRANCH="1.12"
   echo "Installing Metamod:Source (latest $MMS_BRANCH stable)..."

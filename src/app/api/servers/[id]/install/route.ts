@@ -1,3 +1,4 @@
+import { validateModVariable, modVariableForGame } from "@/lib/custom-mods";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { gameDefinitions, gameServers, nodes } from "@/db/schema";
@@ -497,6 +498,9 @@ async function installServer(
       return NextResponse.json({ error: "This game has no install script" }, { status: 400 });
     }
 
+    const modError = validateModVariable(server.gameSlug, { ...asRecord(server.config), ...asRecord(server.variables) });
+    if (modError) return NextResponse.json({ error: modError }, { status: 400 });
+
     await db
       .update(gameServers)
       .set({ status: "installing", updatedAt: new Date() })
@@ -535,10 +539,12 @@ async function installServer(
     // Where SteamCMD lives is a node property, not a game property. The
     // templates reference {{STEAMCMD_PATH}}; without it the classic
     // /opt/steamcmd default is used inside the script itself.
-    const variables = buildVariables(
+    const variables: Record<string, unknown> = buildVariables(
       { ...server, installPath: effectiveInstallPath },
       { STEAMCMD_PATH: server.nodeSteamcmdPath?.trim() || "/opt/steamcmd" }
     );
+    const modKey = modVariableForGame(server.gameSlug);
+    if (modKey && variables[modKey] == null) variables[modKey] = latestTemplate?.variables.find(v => v.env_variable === modKey)?.default_value;
     normalizeTemplateBooleans(variables, latestTemplate?.variables);
     const script = replaceTemplateVariables(installScriptSource, variables);
 
