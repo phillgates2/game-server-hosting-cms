@@ -77,12 +77,15 @@ export const wolfensteinET: GameTemplate = {
       V("IPv6 Port", "NET_PORT6", "IPv6 listen port (net_port6)", "27960", { required: false, type: "number", category: "Network", min_value: 1024, max_value: 65535 }),
 
       // ── Master Servers ──
-      V("Master Server 1", "SV_MASTER1", "sv_master1 — primary master server", "etmaster.idsoftware.com", { required: false, category: "Master Servers" }),
-      V("Master Server 2", "SV_MASTER2", "sv_master2", "master0.etmaster.net", { required: false, category: "Master Servers" }),
-      V("Master Server 3", "SV_MASTER3", "sv_master3", "master3.idsoftware.com", { required: false, category: "Master Servers" }),
-      V("Master Server 4", "SV_MASTER4", "sv_master4", "wolfmaster.idsoftware.com", { required: false, category: "Master Servers" }),
-      V("Master Server 5", "SV_MASTER5", "sv_master5", "master3.idsoftware.com:27900", { required: false, category: "Master Servers" }),
-      V("Master Server 6", "SV_MASTER6", "sv_master6 — ET:Legacy master", "master.etlegacy.com", { required: false, category: "Master Servers" }),
+      // ET:Legacy (the engine for every mod here) heartbeats sv_master1-5 only.
+      // sv_master2 is locked to master.etlegacy.com at startup (setting it in
+      // server.cfg just logs "sv_master2 is write protected"), and there is no
+      // sv_master6, so only slots 1, 3, 4 and 5 are configurable. The old
+      // master3.idsoftware.com defaults were dropped: that host no longer resolves.
+      V("Master Server 1", "SV_MASTER1", "sv_master1 — primary master server (sv_master2 is fixed to master.etlegacy.com by ET:Legacy)", "etmaster.idsoftware.com", { required: false, category: "Master Servers" }),
+      V("Master Server 3", "SV_MASTER3", "sv_master3 — extra master server (empty = unused)", "master0.etmaster.net", { required: false, category: "Master Servers" }),
+      V("Master Server 4", "SV_MASTER4", "sv_master4 — extra master server (empty = unused)", "wolfmaster.idsoftware.com", { required: false, category: "Master Servers" }),
+      V("Master Server 5", "SV_MASTER5", "sv_master5 — extra master server (empty = unused)", "", { required: false, category: "Master Servers" }),
 
       // ── Download ──
       V("Max Rate", "SV_MAXRATE", "Per-client bandwidth cap in bytes/sec (sv_maxRate). 10000 standard but poor for ET; 0 = unlimited", "25000", { required: false, type: "number", category: "Download", min_value: 0, max_value: 100000 }),
@@ -506,13 +509,11 @@ set sv_minping "{{SV_MINPING}}"
 set sv_maxping "{{SV_MAXPING}}"
 set net_port6 "{{NET_PORT6}}"
 
-// MASTER SERVERS
+// MASTER SERVERS (sv_master2 is fixed to master.etlegacy.com by ET:Legacy)
 set sv_master1 "{{SV_MASTER1}}"
-set sv_master2 "{{SV_MASTER2}}"
 set sv_master3 "{{SV_MASTER3}}"
 set sv_master4 "{{SV_MASTER4}}"
 set sv_master5 "{{SV_MASTER5}}"
-set sv_master6 "{{SV_MASTER6}}"
 
 // DOWNLOAD
 set sv_maxRate "{{SV_MAXRATE}}"
@@ -759,11 +760,9 @@ echo "   Mod dir: $MOD_DIR"`,
       "sv_maxping": "{{SV_MAXPING}}",
       "net_port6": "{{NET_PORT6}}",
       "sv_master1": "{{SV_MASTER1}}",
-      "sv_master2": "{{SV_MASTER2}}",
       "sv_master3": "{{SV_MASTER3}}",
       "sv_master4": "{{SV_MASTER4}}",
       "sv_master5": "{{SV_MASTER5}}",
-      "sv_master6": "{{SV_MASTER6}}",
       "sv_maxRate": "{{SV_MAXRATE}}",
       "sv_dlRate": "{{SV_DLRATE}}",
       "sv_allowDownload": "{{SV_ALLOWDOWNLOAD}}",
