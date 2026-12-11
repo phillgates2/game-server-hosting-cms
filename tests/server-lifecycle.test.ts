@@ -30,6 +30,7 @@ import {
   occupiedPorts,
   findPortConflicts,
   validatePorts,
+  allocateServerPorts,
   withinServerQuota,
   nextFreePort,
 } from "../src/lib/server-lifecycle";
@@ -430,6 +431,35 @@ describe("server quota", () => {
 
   test("treats 0 as unlimited, matching the retention convention", () => {
     assert.equal(withinServerQuota(100, 0), true);
+  });
+});
+
+describe("automatic server port allocation", () => {
+  test("keeps the requested port and derives its query port when both are free", () => {
+    assert.deepEqual(allocateServerPorts({ port: 27960 }, []), {
+      ports: { port: 27960, queryPort: 27961, rconPort: null }, error: null,
+    });
+  });
+
+  test("moves to the next free game/query pair when the default is occupied", () => {
+    const allocated = allocateServerPorts({ port: 27960 }, [27960, 27961]);
+    assert.deepEqual(allocated, {
+      ports: { port: 27962, queryPort: 27963, rconPort: null }, error: null,
+    });
+  });
+
+  test("also moves when only the default query port is taken", () => {
+    const allocated = allocateServerPorts({ port: 27960 }, [27961]);
+    assert.deepEqual(allocated.ports, { port: 27962, queryPort: 27963, rconPort: null });
+  });
+
+  test("retains a requested RCON port while finding a free game/query pair", () => {
+    const allocated = allocateServerPorts({ port: 27960, rconPort: 27015 }, [27960, 27961]);
+    assert.deepEqual(allocated.ports, { port: 27962, queryPort: 27963, rconPort: 27015 });
+  });
+
+  test("rejects malformed requested ports", () => {
+    assert.match(String(allocateServerPorts({ port: "not-a-port" }).error), /whole number/);
   });
 });
 

@@ -388,6 +388,56 @@ export function validatePorts(
 }
 
 /**
+ * Choose the requested game port when available, otherwise the next free one.
+ * The default query port follows the chosen game port, so both ports are
+ * checked together against every server already assigned to the node.
+ */
+export function allocateServerPorts(
+  raw: { port?: unknown; queryPort?: unknown; rconPort?: unknown },
+  taken: readonly number[] = []
+): { ports: PortTriple; error: null } | { ports: null; error: string } {
+  const requestedPort = parsePort(raw.port);
+  if (requestedPort === null) return validatePorts(raw, taken);
+
+  const hasCustomQuery = raw.queryPort !== undefined && raw.queryPort !== null && raw.queryPort !== "";
+  const hasCustomRcon = raw.rconPort !== undefined && raw.rconPort !== null && raw.rconPort !== "";
+  // Reject malformed explicitly supplied ancillary ports instead of hiding
+  // those errors behind automatic game-port selection.
+  const ancillaryValidation = validatePorts({
+    port: requestedPort,
+    queryPort: hasCustomQuery ? raw.queryPort : undefined,
+    rconPort: hasCustomRcon ? raw.rconPort : undefined,
+  });
+  if (ancillaryValidation.error) return ancillaryValidation;
+  const fixedPorts = [
+    hasCustomQuery ? parsePort(raw.queryPort) : null,
+    hasCustomRcon ? parsePort(raw.rconPort) : null,
+  ].filter((port): port is number => port !== null);
+  if (new Set(fixedPorts).size !== fixedPorts.length) {
+    return { ports: null, error: "Query and RCON ports must be different" };
+  }
+  const fixedConflicts = fixedPorts.filter((port) => taken.includes(port));
+  if (fixedConflicts.length) {
+    return { ports: null, error: `Port ${fixedConflicts.join(", ")} already in use on this node` };
+  }
+
+  for (let port = requestedPort; port <= MAX_SERVER_PORT; port++) {
+    const queryPort = hasCustomQuery ? parsePort(raw.queryPort) : port + 1;
+    if (queryPort === null || queryPort > MAX_SERVER_PORT) continue;
+    const rconPort = hasCustomRcon ? parsePort(raw.rconPort) : null;
+    if (hasCustomRcon && rconPort === null) return validatePorts(raw, taken);
+
+    const wanted: PortTriple = { port, queryPort, rconPort };
+    // A manually supplied query/RCON port must not duplicate another socket
+    // this same server will bind either.
+    if (new Set(occupiedPorts(wanted)).size !== 1 + Number(queryPort !== null) + Number(rconPort !== null)) continue;
+    if (findPortConflicts(wanted, taken).length === 0) return { ports: wanted, error: null };
+  }
+
+  return { ports: null, error: "No free server port is available on this node" };
+}
+
+/**
  * Whether a user may create another server.
  *
  * `maxServers` is stored per user, editable by an admin holding `users.limits`,

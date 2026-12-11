@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { mkdir } from "node:fs/promises";
 import { apiError } from "@/lib/api-error";
-import { validatePorts, parsePort, withinServerQuota } from "@/lib/server-lifecycle";
+import { allocateServerPorts, withinServerQuota } from "@/lib/server-lifecycle";
 import { createLogger } from "@/lib/logger";
 import { validateModVariable } from "@/lib/custom-mods";
 import { oncePerProcess } from "@/lib/once-per-process";
@@ -187,9 +187,8 @@ export async function POST(req: NextRequest) {
       [s.port, s.queryPort, s.rconPort].filter((n): n is number => typeof n === "number")
     );
 
-    const derivedQueryPort = body.queryPort ?? (parsePort(port) !== null ? Number(port) + 1 : undefined);
-    const portCheck = validatePorts(
-      { port, queryPort: derivedQueryPort, rconPort: body.rconPort },
+    const portCheck = allocateServerPorts(
+      { port, queryPort: body.queryPort, rconPort: body.rconPort },
       takenPorts
     );
     if (portCheck.error !== null || portCheck.ports === null) {
@@ -198,6 +197,14 @@ export async function POST(req: NextRequest) {
     const serverPort = portCheck.ports.port;
     const serverQueryPort = portCheck.ports.queryPort ?? serverPort + 1;
     const serverRconPort = portCheck.ports.rconPort;
+    const serverVariables: Record<string, unknown> =
+      body.variables && typeof body.variables === "object" && !Array.isArray(body.variables)
+        ? { ...body.variables }
+        : {};
+    // Presets may carry stale core values; always bind template variables to
+    // the ports actually allocated for this row.
+    serverVariables.PORT = String(serverPort);
+    serverVariables.QUERY_PORT = String(serverQueryPort);
 
     // Re-check the quota atomically. The check above produces a good error
     // message but races: several concurrent requests each read the same count,
@@ -235,7 +242,7 @@ export async function POST(req: NextRequest) {
         userId: auth.userId,
         status: "stopped", 
         config: body.config || {},
-        variables: body.variables || {},
+        variables: serverVariables,
         discordWebhook: discordWebhook || null,
         discordNotifyStart: body.discordNotifyStart ?? true,
         discordNotifyStop: body.discordNotifyStop ?? true,
