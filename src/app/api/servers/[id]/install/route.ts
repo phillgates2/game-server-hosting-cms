@@ -242,6 +242,11 @@ function normalizeTemplateBooleans(variables: Record<string, unknown>, defs?: Te
 
 interface ServerFileSpec { name: string; body: string; executable?: boolean }
 
+/** Quote one argument for a POSIX shell without allowing variable expansion. */
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
 /**
  * Pure content builder for the panel-generated server files (Stage 48: split
  * out of materializeServerFiles so remote nodes can receive the SAME bytes
@@ -262,7 +267,12 @@ function buildServerFileSet(options: {
   files.push({ name: "gsm-server.env", body: envBody });
 
   if (options.startCommand) {
-    const startBody = `#!/usr/bin/env bash\nset -e\ncd ${JSON.stringify(options.installPath)}\nexec >> ${JSON.stringify(join(options.installPath, "gsm-server.log"))} 2>&1\necho "\\n=== GSM Server Start — $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="\n${replaceTemplateVariables(options.startCommand, options.variables)}\n`;
+    const command = replaceTemplateVariables(options.startCommand, options.variables);
+    // Run the command through `bash -c` as the final exec. Bash replaces itself
+    // with the final game executable for the usual `cd && ./server` launch
+    // form, keeping the detached process-group leader PID equal to the game
+    // PID (for both the local panel and remote node agent).
+    const startBody = `#!/usr/bin/env bash\nset -e\ncd ${JSON.stringify(options.installPath)}\nexec >> ${JSON.stringify(join(options.installPath, "gsm-server.log"))} 2>&1\necho "\\n=== GSM Server Start — $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="\nexec /bin/bash -c ${shellQuote(command)}\n`;
     files.push({ name: "gsm-start.sh", body: startBody, executable: true });
   }
 

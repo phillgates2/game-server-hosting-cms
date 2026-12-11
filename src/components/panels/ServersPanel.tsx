@@ -348,7 +348,7 @@ export default function ServersPanel({ user }: { user: AuthUser }) {
         setWizardStep(0);
         toast.success(
           "Server Created",
-          `"${form.name}" is ready. Folder: ${data.server?.installPath || installPathPreview}. Click Install Files to download game files.`
+          `"${form.name}" is ready on port ${data.server?.port ?? form.port}. Folder: ${data.server?.installPath || installPathPreview}. Click Install Files to download game files.`
         );
         loadData();
       }
@@ -1300,7 +1300,7 @@ export default function ServersPanel({ user }: { user: AuthUser }) {
                     const loadLbl = nodeLoadLabel(n.metrics ?? null);
                     return <option key={n.id} value={n.id}>{n.name}{n.isDefault ? " ★" : ""}{n.maintenanceMode ? " 🔧" : ""}{loadLbl ? ` — ${loadLbl}` : ""}{n.id === recommendedNodeId ? " ✨" : ""}</option>;
                   })}</select></div>
-                  <div><label className="block text-xs font-medium text-text-secondary mb-1.5">Port *</label><input type="number" value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} className={inputCls} required placeholder={selectedGame ? String(selectedGame.defaultPort) : "27015"} /><p className="text-[10px] text-text-muted mt-1">Default: {selectedGame?.defaultPort || "varies"}</p></div>
+                  <div><label className="block text-xs font-medium text-text-secondary mb-1.5">Port *</label><input type="number" value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} className={inputCls} required placeholder={selectedGame ? String(selectedGame.defaultPort) : "27015"} /><p className="text-[10px] text-text-muted mt-1">Default: {selectedGame?.defaultPort || "varies"}. If occupied on this node, the next free game/query port pair is assigned automatically.</p></div>
                 </div>
                 {(recommendedNodeId != null && onlineNodes.length > 1 && String(recommendedNodeId) !== form.nodeId) && (() => {
                   const rec = onlineNodes.find((n) => n.id === recommendedNodeId);

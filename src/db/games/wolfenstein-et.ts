@@ -74,7 +74,6 @@ export const wolfensteinET: GameTemplate = {
       V("Maximum Ping", "SV_MAXPING", "Maximum ping allowed on connect, 0 = no maximum (sv_maxping)", "0", { required: false, type: "number", category: "Network", min_value: 0, max_value: 999 }),
       V("IPv4 Bind Override", "NET_IP", "Optional IPv4 address to bind (net_ip). Empty = automatic", "", { required: false, category: "Network" }),
       V("IPv6 Bind Override", "NET_IP6", "Optional IPv6 address to bind (net_ip6). Empty = automatic", "", { required: false, category: "Network" }),
-      V("IPv6 Port", "NET_PORT6", "IPv6 listen port (net_port6)", "27960", { required: false, type: "number", category: "Network", min_value: 1024, max_value: 65535 }),
 
       // ── Master Servers ──
       V("Master Server 1", "SV_MASTER1", "sv_master1 — primary master server", "etmaster.idsoftware.com", { required: false, category: "Master Servers" }),
@@ -504,7 +503,7 @@ set sv_timeout "{{SV_TIMEOUT}}"
 set sv_dl_timeout "{{SV_DL_TIMEOUT}}"
 set sv_minping "{{SV_MINPING}}"
 set sv_maxping "{{SV_MAXPING}}"
-set net_port6 "{{NET_PORT6}}"
+set net_port6 "{{PORT}}"
 
 // MASTER SERVERS
 set sv_master1 "{{SV_MASTER1}}"
@@ -731,7 +730,9 @@ else
   echo "   Binary: ./etlded (linked to 32-bit version)"
 fi
 echo "   Mod dir: $MOD_DIR"`,
-    startCommand: `cd {{INSTALL_PATH}} && ./etlded +set dedicated 2 +set vm_game 0 +set net_port {{PORT}} +set fs_basepath "{{INSTALL_PATH}}" +set fs_homepath "{{INSTALL_PATH}}" +set fs_game {{ET_MOD}} +exec server.cfg`,
+    // `exec` replaces the generated launcher shell with etlded so the PID
+    // persisted by the panel is the actual game process PID, not its wrapper.
+    startCommand: `cd {{INSTALL_PATH}} && exec ./etlded +set dedicated 2 +set vm_game 0 +set net_port {{PORT}} +set fs_basepath "{{INSTALL_PATH}}" +set fs_homepath "{{INSTALL_PATH}}" +set fs_game {{ET_MOD}} +exec server.cfg`,
     stopCommand: null,
     configFiles: { "{{ET_MOD}}/server.cfg": "server.cfg" },
     // Complete server.cfg option set (mirrors the install wizard above).
@@ -757,7 +758,9 @@ echo "   Mod dir: $MOD_DIR"`,
       "sv_dl_timeout": "{{SV_DL_TIMEOUT}}",
       "sv_minping": "{{SV_MINPING}}",
       "sv_maxping": "{{SV_MAXPING}}",
-      "net_port6": "{{NET_PORT6}}",
+      // Bind the IPv6 socket to this server's own port too. A hard-coded
+      // 27960 made the second ET:Legacy instance fail to bind on one machine.
+      "net_port6": "{{PORT}}",
       "sv_master1": "{{SV_MASTER1}}",
       "sv_master2": "{{SV_MASTER2}}",
       "sv_master3": "{{SV_MASTER3}}",

@@ -19,6 +19,12 @@ test("mod names are safe identifiers on creation and when rendering existing ser
 
 test("ET custom folder remains selected in installer, configuration and launch", () => {
   const def = wolfensteinET.variables.find(v => v.env_variable === "ET_MOD")!;
+  // Each ET instance uses its server row's port for both IP families and the
+  // launcher execs the game in-place, keeping the panel PID equal to etlded.
+  assert.ok(wolfensteinET.startCommand.includes("&& exec ./etlded"));
+  assert.ok(wolfensteinET.startCommand.includes("+set net_port {{PORT}}"));
+  assert.equal(wolfensteinET.defaultConfig.net_port6, "{{PORT}}");
+  assert.equal(wolfensteinET.variables.some(v => v.env_variable === "NET_PORT6"), false);
   assert.equal(def.custom_input, true);
   assert.equal(def.enum_values?.legacy?.includes("default"), true);
   assert.equal(wolfensteinET.configFiles["{{ET_MOD}}/server.cfg"], "server.cfg");
