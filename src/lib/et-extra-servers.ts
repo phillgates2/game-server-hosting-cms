@@ -35,16 +35,14 @@ export interface MasterAddr {
 const MASTER_DEFAULT_PORT = 27950;
 
 /**
- * The classic community master list, in the order the games' sv_master*
- * lines use. note master3 also advertises on 27900; the default port for a
- * bare host is 27950. Dead masters simply don't answer and are skipped.
+ * The live community master list. The default port for a bare host is 27950.
+ * master3.idsoftware.com (27950 and 27900) was dropped because it no longer
+ * resolves; dead masters that still resolve simply don't answer and are skipped.
  */
 export const DEFAULT_MASTER_URLS = [
   "etmaster.idsoftware.com",
   "master0.etmaster.net",
-  "master3.idsoftware.com",
   "wolfmaster.idsoftware.com",
-  "master3.idsoftware.com:27900",
   "master.etlegacy.com",
 ].join(", ");
 /** Discovery is a bonus, not a flood: never probe more than this many. */
