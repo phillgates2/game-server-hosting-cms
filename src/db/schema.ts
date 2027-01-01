@@ -175,6 +175,12 @@ export const gameServers = pgTable("game_servers", {
   /** Channel the panel provisioned for this server, so it can be cleaned up. */
   discordChannelId: text("discord_channel_id"),
   /**
+   * Second channel the panel provisioned for this server, named after the
+   * server's IP address so players can copy it. Informational only — the
+   * status channel above owns notifications.
+   */
+  discordIpChannelId: text("discord_ip_channel_id"),
+  /**
    * Live status board: one message in the server's Discord channel that the
    * background loop keeps refreshed with the status dot, map and roster.
    */

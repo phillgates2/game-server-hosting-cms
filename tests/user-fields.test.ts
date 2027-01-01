@@ -16,6 +16,7 @@ import {
   normalizeMaxServers,
   normalizeEmail,
   normalizeProfileText,
+  normalizeWebsite,
   checkPassword,
   USER_ROLES,
   USER_STATUSES,
@@ -91,5 +92,41 @@ describe("normalizeProfileText / checkPassword", () => {
     assert.equal(checkPassword("abcdefgh").ok, true);
     assert.equal(checkPassword("x".repeat(257)).ok, false);
     assert.equal(checkPassword("").ok, false);
+  });
+});
+
+describe("normalizeWebsite", () => {
+  const val = (raw: unknown) => {
+    const r = normalizeWebsite(raw);
+    assert.equal(r.ok, true, `expected ok for ${String(raw)}`);
+    return r.ok ? r.value : null;
+  };
+
+  test("accepts absolute http(s) URLs and clears the field when empty", () => {
+    assert.equal(val("https://example.com/me"), "https://example.com/me");
+    assert.equal(val("  http://example.com  "), "http://example.com");
+    assert.equal(val(""), null);
+    assert.equal(val(null), null);
+  });
+
+  test("refuses anything that is not a clickable http(s) link", () => {
+    // Rendered as an <a href>, so a scheme like this runs in the panel origin.
+    for (const bad of [
+      "javascript:alert(1)",
+      "JavaScript:alert(document.cookie)",
+      "data:text/html,<script>alert(1)</script>",
+      "vbscript:msgbox(1)",
+      "file:///etc/passwd",
+      "example.com",
+      "//example.com",
+      "https://",
+      "https://exa mple.com",
+    ]) {
+      assert.equal(normalizeWebsite(bad).ok, false, `should reject ${bad}`);
+    }
+  });
+
+  test("keeps the length bound the profile text fields share", () => {
+    assert.equal(normalizeWebsite("https://example.com/" + "a".repeat(600)).ok, false);
   });
 });

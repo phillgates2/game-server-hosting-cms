@@ -354,6 +354,45 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
     }
 
+    // Keep the IP channel in step with the server. Its name IS the address,
+    // so an IP/port change has to rename it here; the status heading picks a
+    // name change up on its own next tick.
+    if (
+      updated.discordIpChannelId &&
+      (updates.name !== undefined ||
+        updates.ipv4 !== undefined ||
+        updates.ipv6 !== undefined ||
+        updates.port !== undefined ||
+        updates.queryPort !== undefined)
+    ) {
+      try {
+        const { getBotConfig } = await import("@/lib/discord-settings");
+        const cfg = await getBotConfig();
+        if (cfg) {
+          const [node] = updated.nodeId
+            ? await db
+                .select({ ipv4: nodes.ipv4, hostname: nodes.hostname })
+                .from(nodes)
+                .where(eq(nodes.id, updated.nodeId))
+                .limit(1)
+            : [];
+          const { refreshIpChannel } = await import("@/lib/discord-channels");
+          await refreshIpChannel(cfg, updated.discordIpChannelId, {
+            name: updated.name,
+            gameName: current?.gameName ?? null,
+            ipv4: updated.ipv4,
+            ipv6: updated.ipv6,
+            port: updated.port,
+            queryPort: updated.queryPort,
+            host: node?.ipv4 || node?.hostname || null,
+          });
+        }
+      } catch (e: unknown) {
+        // A stale IP channel name is never worth failing a server edit over.
+        console.warn("[discord] IP channel refresh failed:", e instanceof Error ? e.message : e);
+      }
+    }
+
     return NextResponse.json({ server: updated });
   } catch (e: unknown) {
     return apiError(e, "Unknown", 500);
@@ -382,6 +421,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         installPath: gameServers.installPath,
         discordWebhook: gameServers.discordWebhook,
         discordChannelId: gameServers.discordChannelId,
+        discordIpChannelId: gameServers.discordIpChannelId,
         port: gameServers.port,
         queryPort: gameServers.queryPort,
         rconPort: gameServers.rconPort,
@@ -492,16 +532,19 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       }).catch(() => {});
     }
 
-    // Tidy up the Discord channel the panel created for this server. Only ones
-    // we provisioned are removed - a channel the operator made by hand has no
-    // stored id and is left alone.
-    if (server.discordChannelId) {
+    // Tidy up the Discord channels the panel created for this server. Only
+    // ones we provisioned are removed - a channel the operator made by hand
+    // has no stored id and is left alone.
+    if (server.discordChannelId || server.discordIpChannelId) {
       try {
         const { getBotConfig } = await import("@/lib/discord-settings");
         const cfg = await getBotConfig();
         if (cfg) {
-          const { deleteChannel } = await import("@/lib/discord");
-          await deleteChannel(cfg, server.discordChannelId);
+          const { deleteServerChannels } = await import("@/lib/discord-channels");
+          await deleteServerChannels(cfg, {
+            channelId: server.discordChannelId,
+            ipChannelId: server.discordIpChannelId,
+          });
         }
       } catch (e: unknown) {
         console.warn("[discord] channel cleanup failed:", e instanceof Error ? e.message : e);

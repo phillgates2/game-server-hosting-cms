@@ -360,7 +360,11 @@ console.log("\nH2/H3 auth enforcement wiring");
   const serverIdRoute = read("../src/app/api/servers/[id]/route.ts");
   check(
     "server create validates ports",
-    /validatePorts\(/.test(serversRoute) && !/const serverPort = Number\(port\)/.test(serversRoute)
+    // The create route allocates through `allocateServerPorts`, which runs
+    // every port through `validatePorts` — that wrapper is the validator here.
+    (/allocateServerPorts\(/.test(serversRoute) || /validatePorts\(/.test(serversRoute)) &&
+      /validatePorts\(/.test(read("../src/lib/server-lifecycle.ts")) &&
+      !/const serverPort = Number\(port\)/.test(serversRoute)
   );
   check("server update validates ports", /validatePorts\(/.test(serverIdRoute));
   check("server clone validates ports", /validatePorts\(/.test(cloneRouteP));
@@ -807,6 +811,26 @@ console.log("\nH2/H3 auth enforcement wiring");
       /You cannot remove your own admin role/.test(userPatch) &&
       /That email is already in use/.test(userPatch)
   );
+  // The profile PATCH had no server-side validation at all: the browser
+  // asked for six characters and the route checked nothing, and `website` was
+  // written straight into an <a href> — so `javascript:…` became a link that
+  // ran in the panel's own origin.
+  const profilePatch = read("../src/app/api/auth/profile/route.ts");
+  check(
+    "the profile route validates its own fields and cannot store a javascript: link",
+    /normalizeWebsite\(body\.website\)/.test(profilePatch) &&
+      /normalizeEmail\(body\.email\)/.test(profilePatch) &&
+      /checkPassword\(body\.newPassword\)/.test(profilePatch) &&
+      /normalizeProfileText\(body\.bio/.test(profilePatch) &&
+      /normalizeWebsite\(body\.website\)/.test(userPatch)
+  );
+  check(
+    "a password change ends the sessions the old password let in",
+    /revokeSessionsForUser\(auth\.userId, getTokenFromHeaders\(req\.headers\)\)/.test(profilePatch) &&
+      /revokeSessionsForUser/.test(userPatch) &&
+      /revokeSessionsForUser\(row\.userId, null\)/.test(read("../src/app/api/auth/reset-password/route.ts")) &&
+      /export async function revokeSessionsForUser/.test(read("../src/lib/session-store.ts"))
+  );
 
   // Live status boards: webhooks may only edit their OWN messages, so the
   // refresh path must hit /webhooks/{id}/{token}/messages/{id} — and the
@@ -889,10 +913,15 @@ console.log("\nH2/H3 auth enforcement wiring");
       /setCachedView/.test(read("../src/lib/status-board.ts")) &&
       /STATUS_CACHE_MS/.test(read("../src/lib/status-cache.ts"))
   );
+  const discordLib = read("../src/lib/discord.ts");
   check(
     "the channel dot is green whenever the server is up (no amber state)",
-    /return `🟢/.test(read("../src/lib/discord.ts")) &&
-      !/🟠/.test(read("../src/lib/discord.ts"))
+    // The heading carries the server name now, so the green/red prefixes are
+    // assembled by `statusChannelName` rather than returned in one literal.
+    /export function statusChannelName/.test(discordLib) &&
+      /const head = "🟢 "/.test(discordLib) &&
+      /`🔴 \$\{name\}: Server Offline`/.test(discordLib) &&
+      !/🟠/.test(discordLib)
   );
   check(
     "the color name generator is deterministic and used by the roles editor",
@@ -2438,6 +2467,18 @@ console.log("\nHOOK outbound webhook SSRF guard and delivery wiring");
       /validateWebhookUrl/.test(hookRoute) &&
       !/secret/.test("") &&
       !/\bvalue: secret\b/.test(hookRoute)
+  );
+
+  // The saved URL is validated before the test POST, but validation alone
+  // does not stop a redirect: a public endpoint that answers 302 to
+  // http://127.0.0.1:… would have the panel POST the signed test payload into
+  // its own loopback. The dispatch path refuses redirects; the test button
+  // must too.
+  check(
+    "the webhook test-send never follows a redirect (no SSRF-via-redirect)",
+    /redirect: "error"/.test(hookRoute) &&
+      /fetch\(urlCheck\.url, \{[\s\S]*redirect: "error"/.test(hookRoute) &&
+      /redirect: "error"/.test(read("../src/lib/webhook-dispatch.ts"))
   );
 }
 

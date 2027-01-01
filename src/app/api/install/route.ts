@@ -354,6 +354,7 @@ export async function POST(req: NextRequest) {
         discord_notify_crash BOOLEAN DEFAULT TRUE,
         discord_notify_players BOOLEAN DEFAULT TRUE,
         discord_channel_id TEXT,
+        discord_ip_channel_id TEXT,
         discord_status_enabled BOOLEAN DEFAULT FALSE,
         discord_status_message_id TEXT,
         discord_status_updated_at TIMESTAMP,

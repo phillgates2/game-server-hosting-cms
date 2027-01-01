@@ -17,6 +17,7 @@ import {
 } from "../src/lib/panel-settings";
 import {
   planForServer,
+  planIpChannel,
   repairForGoneWebhook,
   summarise,
   describeSummary,
@@ -290,6 +291,31 @@ describe("Discord backfill planning", () => {
       discordChannelId: "555000111",
     });
     assert.deepEqual(repair, { kind: "recreate-webhook" });
+  });
+
+  test("the IP channel is created only next to a panel-owned channel with an address", () => {
+    const plan = planIpChannel({
+      hasPanelChannel: true,
+      hasAddress: true,
+      discordIpChannelId: null,
+    });
+    assert.deepEqual(plan, { kind: "create" });
+
+    assert.equal(
+      planIpChannel({ hasPanelChannel: false, hasAddress: true, discordIpChannelId: null }).kind,
+      "skip",
+      "a hand-entered webhook does not get an IP channel"
+    );
+    assert.equal(
+      planIpChannel({ hasPanelChannel: true, hasAddress: false, discordIpChannelId: null }).kind,
+      "skip",
+      "no address means no IP channel"
+    );
+    assert.deepEqual(
+      planIpChannel({ hasPanelChannel: true, hasAddress: true, discordIpChannelId: "555" }),
+      { kind: "verify" },
+      "an existing IP channel is verified, not duplicated"
+    );
   });
 });
 

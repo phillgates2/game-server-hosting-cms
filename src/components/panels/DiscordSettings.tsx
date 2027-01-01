@@ -364,7 +364,7 @@ export default function DiscordSettings({ children }: { children?: ReactNode }) 
                   </span>
                 </button>
                 {form.autoChannel && !credentialsReady && <p className="text-[11px] text-warning">You can stage this setting, but channels need a saved bot token and Discord server ID before they can be created.</p>}
-                <DiscordField {...fieldProps("channelPrefix")} label="Channel name prefix (optional)" placeholder="gs-" hint={<>“My Game Server” becomes <code className="text-accent">{discordChannelPreview(form.channelPrefix)}</code>. Names are lowercased, spaces become dashes, and Discord’s 100-character limit applies.</>} />
+                <DiscordField {...fieldProps("channelPrefix")} label="Channel name prefix (optional)" placeholder="gs-" hint={<>The status channel starts as <code className="text-accent">{discordChannelPreview(form.channelPrefix)}</code> and then carries the server name and live status in its heading. The separate IP channel is named after the server’s address (e.g. <code className="text-accent">203.0.113.7:27015</code>). Names are lowercased, spaces become dashes, and Discord’s 100-character limit applies.</>} />
               </SectionCard>
 
               {children}

@@ -76,9 +76,11 @@ export async function POST(
   const { id } = await params;
 
   try {
-    // Check if thread is locked
+    // Check the thread exists before writing: without this the insert hit the
+    // foreign key and an anonymous-looking 500 answered for a deleted thread.
     const [thread] = await db.select({ locked: forumThreads.locked }).from(forumThreads).where(eq(forumThreads.id, Number(id))).limit(1);
-    if (thread?.locked) return NextResponse.json({ error: "Thread is locked" }, { status: 403 });
+    if (!thread) return NextResponse.json({ error: "Thread not found" }, { status: 404 });
+    if (thread.locked) return NextResponse.json({ error: "Thread is locked" }, { status: 403 });
 
     const { body } = await req.json();
     const replyBody = String(body ?? "").trim();

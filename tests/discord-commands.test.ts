@@ -21,7 +21,11 @@ import {
   statusChannelName,
   statusChannelLabel,
   truncateChannelName,
+  sanitizeChannelName,
   isValidWebhookUrl,
+  serverConnectAddress,
+  ipChannelName,
+  ipChannelTopic,
 } from "../src/lib/discord";
 
 const XP = (v: number[]) =>
@@ -187,6 +191,86 @@ describe("statusChannelName (channel rename)", () => {
     const safe = truncateChannelName(name);
     assert.equal([...safe].length, 100, "the emoji is dropped whole, not split");
     assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(safe), "no lone surrogate");
+  });
+});
+
+describe("statusChannelName carries the server name", () => {
+  test("the server's name is part of the heading", () => {
+    assert.equal(
+      statusChannelName({ serverName: "My Server", online: true, players: 5, map: "et_beach" }),
+      "🟢 My Server: (5) - et_beach"
+    );
+    assert.equal(
+      statusChannelName({ serverName: "My Server", online: false }),
+      "🔴 My Server: Server Offline"
+    );
+  });
+
+  test("the game label is only a fallback when no server name is usable", () => {
+    assert.equal(statusChannelName({ serverName: "   ", online: true, players: 2, map: "x" }, "oz"), "🟢 oz: (2) - x");
+    assert.equal(statusChannelName({ online: true, players: 2, map: "x" }, "oz"), "🟢 oz: (2) - x");
+  });
+
+  test("a mention-like server name is sanitised", () => {
+    assert.equal(sanitizeChannelName("@everyone please"), "everyone please");
+    assert.equal(sanitizeChannelName("a\nb\tc"), "a b c");
+    assert.equal(sanitizeChannelName("  spaced   out  "), "spaced out");
+    assert.equal(statusChannelName({ serverName: "@everyone", online: true, players: 1, map: "m" }), "🟢 everyone: (1) - m");
+  });
+
+  test("a very long server name never pushes the status out of the 100-char cap", () => {
+    const name = statusChannelName({
+      serverName: "x".repeat(200),
+      online: true,
+      players: 12,
+      map: "et_beach",
+    });
+    assert.ok([...name].length <= 100, `got ${[...name].length} code points`);
+    assert.ok(name.startsWith("🟢 "), "the status dot is always first");
+    assert.ok(name.includes("(12)"), "the player count survives");
+    assert.ok(name.includes("et_beach"), "the map survives");
+  });
+
+  test("a long map name is capped before the server name is shortened", () => {
+    const name = statusChannelName({
+      serverName: "my-server",
+      online: true,
+      players: 3,
+      map: "m".repeat(120),
+    });
+    assert.ok([...name].length <= 100);
+    assert.ok(name.includes("my-server"), "the server name is kept while the map is capped");
+  });
+});
+
+describe("IP channel naming", () => {
+  test("prefers the public IPv4 address", () => {
+    assert.equal(serverConnectAddress({ ipv4: "203.0.113.7", ipv6: null, port: 27015 }), "203.0.113.7:27015");
+    assert.equal(ipChannelName({ ipv4: "203.0.113.7", port: 27015 }), "203.0.113.7:27015");
+  });
+
+  test("ignores the 0.0.0.0 bind default and falls back to IPv6 or the node host", () => {
+    assert.equal(serverConnectAddress({ ipv4: "0.0.0.0", ipv6: "2001:db8::1", port: 25565 }), "[2001:db8::1]:25565");
+    assert.equal(serverConnectAddress({ ipv4: "0.0.0.0", ipv6: null, host: "node.example.com", port: 27015 }), "node.example.com:27015");
+    assert.equal(serverConnectAddress({ ipv4: null, ipv6: null, host: null, port: 27015 }), null);
+  });
+
+  test("a server with no address has no IP channel name", () => {
+    assert.equal(ipChannelName({ ipv4: "0.0.0.0", port: 25565 }), null);
+  });
+
+  test("the topic carries the server name, game, address and query port", () => {
+    const topic = ipChannelTopic({
+      name: "My Server",
+      gameName: "Minecraft",
+      ipv4: "203.0.113.7",
+      port: 25565,
+      queryPort: 25566,
+    });
+    assert.match(topic, /My Server/);
+    assert.match(topic, /Minecraft/);
+    assert.match(topic, /203\.0\.113\.7:25565/);
+    assert.match(topic, /Query port: 25566/);
   });
 });
 

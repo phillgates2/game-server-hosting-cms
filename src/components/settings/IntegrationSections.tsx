@@ -455,6 +455,9 @@ interface BackfillResult {
   serverName: string;
   status: "created" | "recreated" | "repaired" | "ok" | "skipped" | "failed";
   channelName?: string;
+  ipChannelName?: string;
+  ipChannelStatus?: "created" | "recreated" | "ok" | "skipped" | "failed";
+  ipChannelDetail?: string;
   detail?: string;
 }
 
@@ -489,7 +492,7 @@ export function DiscordBackfillBlock() {
       const ok = await confirm({
         title: "Create Discord channels",
         message:
-          "This creates a channel for every server that has none, and re-creates any channel that was deleted in Discord. Servers with a webhook you entered by hand are left alone.",
+          "This creates a status channel and an IP channel for every server that is missing one, and re-creates channels that were deleted in Discord. Servers with a webhook you entered by hand are left alone.",
         confirmLabel: "Run",
       });
       if (!ok) return;
@@ -532,7 +535,7 @@ export function DiscordBackfillBlock() {
       id="discord-existing-servers"
       icon="📺"
       title="Existing servers"
-      description="New servers get a channel automatically. This gives one to servers that existed before the bot was set up, re-creates channels deleted in Discord, and repairs webhooks deleted inside a channel that still exists — otherwise their notifications go nowhere (Discord reports that as ‘Unknown Webhook’, 10015). A bot token and server ID are required; a webhook alone cannot create channels."
+      description="New servers get a status channel and an IP channel automatically. This gives one to servers that existed before the bot was set up, re-creates channels deleted in Discord, and repairs webhooks deleted inside a channel that still exists — otherwise their notifications go nowhere (Discord reports that as ‘Unknown Webhook’, 10015). A bot token and server ID are required; a webhook alone cannot create channels."
     >
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">

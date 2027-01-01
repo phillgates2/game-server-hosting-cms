@@ -6,6 +6,84 @@ All notable changes to GameServer Manager are documented here.
 
 ## [Unreleased]
 
+### 🏷️ Channel names carry the server name, and every server gets an address channel
+
+Two changes to the automatic Discord channels, both opt-in with the existing
+bot configuration.
+
+- **The heading names the server, not the game.** It used to read
+  `🟢 et: (5) - et_beach`, which told you the game but not *which* server. It
+  now reads `🟢 My Server: (5) - et_beach` and `🔴 My Server: Server Offline`.
+  The name is the server's own, with the game label as the fallback for a
+  blank name, then `server`; names are trimmed, stripped of control
+  characters, and the whole heading is fitted to Discord's 100-character
+  channel limit — the server name is shortened first so the status, player
+  count and map always survive. Renames still respect Discord's two-per-10-minutes
+  limit through the existing cooldown and backoff.
+- **A second channel carries the connection address.** With auto-channels on,
+  each server gets `📍 My Server - 203.0.113.5:27960`, whose topic lists IPv4,
+  IPv6 and hostname (`[2001:db8::1]:27960`, `node-1.example.net:27960`). It
+  carries no webhook — nothing posts into it — and its name and topic are
+  refreshed whenever the server's IP or ports change. A server with no public
+  address (`0.0.0.0`, `::`, `localhost`) gets **no** address channel, and the
+  backfill preview reports that as `skip` rather than an error. Deleting a
+  server removes both channels; the ephemeral sweeper does the same.
+- **Backfill understands both channels.** **Settings → Discord → Bot &
+  channels → Existing servers** now previews and creates the address channel
+  alongside the status channel, per server, with the same rules: it never
+  replaces a hand-entered webhook, never creates a duplicate, and treats a
+  Discord API failure as "leave it alone" rather than "create another".
+
+### 🛡️ Security audit pass — dependency updates plus three gaps closed
+
+Full code-base review of every API route, the outbound integrations and the
+shared helpers, followed by fixes.
+
+- **Dependencies updated.** `npm audit fix` + `npm update`: 19 reported
+  advisories (1 critical, 5 high, 13 moderate) down to **4, all moderate and
+  dev-only** — the `drizzle-kit` → `@esbuild-kit/esm-loader` → `esbuild`
+  dev-server chain, which no shipping code reaches. `cross-spawn` (critical
+  command injection), `es-toolkit`, `js-yaml`, `parse5`, `ws` and `zod` highs
+  are gone; `next` 16.5.3, `discord.js` 14.29, `nodemailer` 11.4.1, `pg`
+  8.23.1 and `zod` 4.6.7 are installed. `npm audit fix --force` is
+  deliberately **not** used: it downgrades `drizzle-kit` to 0.18.1.
+- **Webhook test button followed redirects.** The settings page validated a
+  webhook URL before POSTing to it, but a public endpoint that answered
+  `302 → http://127.0.0.1:…` would have had the panel POST its signed test
+  payload into its own loopback. The dispatch path already refused redirects;
+  the test button now does too (`redirect: "error"`), pinned by a new
+  `verify:security` rail.
+- **The profile form wrote to the database unvalidated.** `PATCH
+  /api/auth/profile` accepted whatever it was sent: a one-character password
+  (the browser asked for six, the route checked nothing), an over-long or
+  malformed email that surfaced as a raw 500, and a `website` value of
+  `javascript:…` — which the profile panel renders as an `<a href>`, so a
+  crafted profile link executed in the panel's own origin for anyone who
+  clicked it, including an admin viewing that user. Fields are now validated
+  with the shared `user-fields` helpers (email, password 8–256, bounded text,
+  **absolute http(s) URLs only**), a duplicate email answers 409 instead of
+  500, and `themeConfig` must be a bounded object.
+- **A password change left every other session alive.** Changing a password —
+  self-service, admin reset, or the reset-link flow — kept all existing
+  sessions valid for their remaining seven days, so a reset never actually
+  cut an intruder off. Each of the three now calls the new
+  `revokeSessionsForUser()`, which revokes every session for that account and
+  keeps only the browser that made the change.
+- **Forum edits had no size limit.** `PATCH /api/forum/posts/[id]` stored any
+  body it was given (the reply route caps at 100 000 characters), and replying
+  to a deleted thread answered a bare 500 from the foreign key. Both fixed;
+  the reply route now 404s an unknown thread and 403s a locked one.
+- **Everything else checked out.** All 30 unauthenticated-by-name routes were
+  enumerated and inspected: auth flows, the public status page, the license
+  check, the shop catalog, the node heartbeat (`secretsMatch`) and the reseller
+  lookup each carry their own throttle or exact-match guard; `sql.raw` is
+  never used and every raw identifier goes through `quotePgIdent` or a
+  column allowlist; `execFile`/`spawn` always pass an argument array (no
+  shell); file paths go through the symlink-aware `resolveSafePath`; SSRF
+  filtering covers IPv4/IPv6 literals, loopback, private, link-local and
+  credentials; CSRF is enforced globally in `src/proxy.ts` for every
+  state-changing `/api/*` request.
+
 ### 🧭 Discord settings: a guided setup instead of one long credential form
 
 - **Settings → Discord** is now split into **Setup guide**, **Notifications**,

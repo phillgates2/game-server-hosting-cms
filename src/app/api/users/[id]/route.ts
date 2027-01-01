@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { users, gameServers, forumPosts, apiKeys, roles } from "@/db/schema";
-import { getCurrentUser, hashPassword } from "@/lib/auth";
+import { getCurrentUser, hashPassword, getTokenFromHeaders } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { eq, sql } from "drizzle-orm";
 import { apiError, isUniqueViolation } from "@/lib/api-error";
@@ -12,6 +12,7 @@ import {
   normalizeMaxServers,
   normalizeEmail,
   normalizeProfileText,
+  normalizeWebsite,
   checkPassword,
 } from "@/lib/user-fields";
 
@@ -152,7 +153,9 @@ export async function PATCH(
       updateData.location = location.value;
     }
     if (body.website !== undefined) {
-      const website = normalizeProfileText(body.website, "website");
+      // Rendered as an <a href> on the profile panel, so only absolute
+      // http(s) URLs are accepted — `javascript:` would run in the panel origin.
+      const website = normalizeWebsite(body.website);
       if (!website.ok) return NextResponse.json({ error: website.error }, { status: 400 });
       updateData.website = website.value;
     }
@@ -166,7 +169,9 @@ export async function PATCH(
     }
 
     let updated;
+    let passwordReset = false;
     try {
+      if (updateData.passwordHash !== undefined) passwordReset = true;
       [updated] = await db.update(users).set(updateData).where(eq(users.id, Number(id))).returning();
     } catch (e: unknown) {
       // Two admins editing the same email: the unique index arbitrates.
@@ -174,6 +179,14 @@ export async function PATCH(
         return NextResponse.json({ error: "That email is already in use" }, { status: 409 });
       }
       throw e;
+    }
+    // Resetting someone's password must also end the sessions that password
+    // let in — otherwise the reset reads as complete while the intruder stays
+    // signed in for the rest of the token's life.
+    if (passwordReset) {
+      const { revokeSessionsForUser } = await import("@/lib/session-store");
+      const keepToken = Number(id) === auth.userId ? getTokenFromHeaders(req.headers) : null;
+      await revokeSessionsForUser(Number(id), keepToken);
     }
     // .returning() yields every column, including passwordHash and
     // twoFactorSecret; never hand those to a browser.
