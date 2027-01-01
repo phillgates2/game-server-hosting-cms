@@ -354,6 +354,7 @@ export async function POST(req: NextRequest) {
         discord_notify_crash BOOLEAN DEFAULT TRUE,
         discord_notify_players BOOLEAN DEFAULT TRUE,
         discord_channel_id TEXT,
+        discord_ip_channel_id TEXT,
         discord_status_enabled BOOLEAN DEFAULT FALSE,
         discord_status_message_id TEXT,
         discord_status_updated_at TIMESTAMP,
@@ -377,6 +378,20 @@ export async function POST(req: NextRequest) {
         verified_at TIMESTAMP DEFAULT NOW() NOT NULL,
         discord_name TEXT
       );
+
+      -- Third-party sign-in: one row per (provider, provider account)
+      CREATE TABLE IF NOT EXISTS oauth_identities (
+        id SERIAL PRIMARY KEY,
+        provider VARCHAR(16) NOT NULL,
+        provider_account_id VARCHAR(64) NOT NULL,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        email VARCHAR(254),
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS oauth_identities_provider_account_uniq
+        ON oauth_identities (provider, provider_account_id);
+      CREATE INDEX IF NOT EXISTS oauth_identities_user_id_idx
+        ON oauth_identities (user_id);
 
       -- Server Metrics
       CREATE TABLE IF NOT EXISTS server_metrics (

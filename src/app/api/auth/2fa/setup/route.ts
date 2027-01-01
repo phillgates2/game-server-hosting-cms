@@ -3,9 +3,8 @@ import { db } from "@/db";
 import { users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { eq } from "drizzle-orm";
-import * as OTPAuth from "otpauth";
-import QRCode from "qrcode";
 import { apiError } from "@/lib/api-error";
+import { issueTotpSecret } from "@/lib/totp";
 
 // POST /api/auth/2fa/setup — Generate TOTP secret and QR code
 export async function POST(req: NextRequest) {
@@ -16,16 +15,16 @@ export async function POST(req: NextRequest) {
     const [user] = await db.select({ username: users.username, twoFactorEnabled: users.twoFactorEnabled }).from(users).where(eq(users.id, auth.userId)).limit(1);
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
-    const totp = new OTPAuth.TOTP({ issuer: "GameServer Manager", label: user.username, algorithm: "SHA1", digits: 6, period: 30 });
-    const secret = totp.secret.base32;
-    const uri = totp.toString();
+    const { secret, uri, qrCode } = await issueTotpSecret(user.username);
 
-    // Store secret temporarily (not enabled until verified)
-    await db.update(users).set({ twoFactorSecret: secret, updatedAt: new Date() }).where(eq(users.id, auth.userId));
+    // Store the secret temporarily: nothing accepts a code until verify
+    // turns the feature on.
+    await db
+      .update(users)
+      .set({ twoFactorSecret: secret, updatedAt: new Date() })
+      .where(eq(users.id, auth.userId));
 
-    const qrDataUrl = await QRCode.toDataURL(uri);
-
-    return NextResponse.json({ secret, qrCode: qrDataUrl, uri });
+    return NextResponse.json({ secret, qrCode, uri });
   } catch (e: unknown) {
     return apiError(e, "Failed", 500);
   }

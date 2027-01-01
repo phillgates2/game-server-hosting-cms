@@ -46,6 +46,12 @@ async function stopIfRunning(pid: number | null): Promise<void> {
 export async function sweepExpiredServers(): Promise<number> {
   try {
     await ensureExpiresColumn();
+    // Servers can carry panel-provisioned Discord channels; clean them up
+    // with the row. Added lazily so an older database still works.
+    try {
+      const { ensureDiscordChannelsSchema } = await import("./discord-channels");
+      await ensureDiscordChannelsSchema();
+    } catch { /* best-effort: the columns may already exist */ }
     const now = new Date();
 
     const expired = await db
@@ -57,6 +63,8 @@ export async function sweepExpiredServers(): Promise<number> {
         pid: gameServers.pid,
         installPath: gameServers.installPath,
         expiresAt: gameServers.expiresAt,
+        discordChannelId: gameServers.discordChannelId,
+        discordIpChannelId: gameServers.discordIpChannelId,
         nodeIsLocal: nodes.isLocal,
       })
       .from(gameServers)
@@ -73,6 +81,21 @@ export async function sweepExpiredServers(): Promise<number> {
         // Local servers: remove the files, but only from a delete-safe path.
         if (server.nodeIsLocal !== false && isSafeInstallPath(server.installPath)) {
           await rm(server.installPath, { recursive: true, force: true }).catch(() => undefined);
+        }
+
+        // Remove the channels the panel created for this server, if any.
+        if (server.discordChannelId || server.discordIpChannelId) {
+          try {
+            const { getDiscordSettings } = await import("./discord-settings");
+            const cfg = await getDiscordSettings();
+            if (cfg.botToken && cfg.guildId) {
+              const { deleteServerChannels } = await import("./discord-channels");
+              await deleteServerChannels(
+                { token: cfg.botToken, guildId: cfg.guildId, categoryId: cfg.categoryId || null },
+                { channelId: server.discordChannelId, ipChannelId: server.discordIpChannelId }
+              );
+            }
+          } catch { /* Discord cleanup must never block expiry */ }
         }
 
         await db.delete(scheduledTasks).where(eq(scheduledTasks.serverId, server.id));

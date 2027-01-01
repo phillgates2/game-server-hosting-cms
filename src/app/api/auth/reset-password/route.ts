@@ -88,6 +88,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(INVALID_LINK, { status: 400 });
     }
 
+    // A stolen password is usually already inside the account: end every
+    // session so the reset actually locks the intruder out.
+    const { revokeSessionsForUser } = await import("@/lib/session-store");
+    await revokeSessionsForUser(row.userId, null);
+
     return NextResponse.json({ ok: true, message: "Password updated. Sign in with your new password." });
   } catch (e: unknown) {
     return apiError(e, "Could not reset the password", 500);

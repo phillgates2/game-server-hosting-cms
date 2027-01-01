@@ -1,20 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
-import { gameServers } from "@/db/schema";
+import { gameServers, gameDefinitions, nodes } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { apiError } from "@/lib/api-error";
 import { getDiscordSettings } from "@/lib/discord-settings";
 import {
-  provisionServerChannel,
   provisionWebhookInChannel,
   channelExists,
   webhookExists,
+  serverConnectAddress,
   type BotConfig,
 } from "@/lib/discord";
+import { provisionDiscordChannels, ensureIpChannel } from "@/lib/discord-channels";
 import {
   planForServer,
+  planIpChannel,
   repairForGoneWebhook,
   summarise,
   type BackfillOutcome,
@@ -139,16 +141,36 @@ export async function POST(req: NextRequest) {
       .select({
         id: gameServers.id,
         name: gameServers.name,
+        ipv4: gameServers.ipv4,
+        ipv6: gameServers.ipv6,
+        port: gameServers.port,
+        queryPort: gameServers.queryPort,
         discordWebhook: gameServers.discordWebhook,
         discordChannelId: gameServers.discordChannelId,
+        discordIpChannelId: gameServers.discordIpChannelId,
+        gameName: gameDefinitions.name,
+        nodeIpv4: nodes.ipv4,
+        nodeHostname: nodes.hostname,
       })
       .from(gameServers)
+      .leftJoin(gameDefinitions, eq(gameServers.gameId, gameDefinitions.id))
+      .leftJoin(nodes, eq(gameServers.nodeId, nodes.id))
       .orderBy(gameServers.id);
 
     const results: BackfillOutcome[] = [];
 
     for (const server of servers) {
       const plan = planForServer(server);
+      const ipServer = {
+        name: server.name,
+        gameName: server.gameName ?? null,
+        ipv4: server.ipv4,
+        ipv6: server.ipv6,
+        port: server.port,
+        queryPort: server.queryPort ?? null,
+        host: server.nodeIpv4 || server.nodeHostname || null,
+      };
+      const hasAddress = serverConnectAddress(ipServer) !== null;
 
       if (plan.kind === "skip") {
         results.push({
@@ -196,14 +218,35 @@ export async function POST(req: NextRequest) {
           // different one created and the old one revoked) leaves a live
           // channel whose stored URL is dead. Verify, and repair in place.
           const repaired = await verifyAndRepairWebhook(bot, server, { dryRun });
-          results.push(
+          const outcome: BackfillOutcome =
             repaired ?? {
               serverId: server.id,
               serverName: server.name,
               status: "ok",
               detail: "Channel already exists",
+            };
+          // The status channel exists; make sure it has its IP channel too.
+          if (dryRun) {
+            const ipPlan = planIpChannel({
+              hasPanelChannel: true,
+              hasAddress,
+              discordIpChannelId: server.discordIpChannelId,
+            });
+            if (ipPlan.kind === "create") {
+              outcome.ipChannelStatus = "created";
+              outcome.ipChannelDetail = "Would create the IP channel";
             }
-          );
+          } else {
+            const ip = await ensureIpChannel(bot, ipServer, {
+              serverId: server.id,
+              ipChannelId: server.discordIpChannelId,
+              hasPanelChannel: true,
+            });
+            outcome.ipChannelName = ip.ipChannelName;
+            outcome.ipChannelStatus = ip.status;
+            outcome.ipChannelDetail = ip.detail;
+          }
+          results.push(outcome);
           continue;
         }
         needsChannel = true;
@@ -212,37 +255,44 @@ export async function POST(req: NextRequest) {
       if (!needsChannel) continue;
 
       const wasMissing = plan.kind === "verify";
+      const ipPlan = planIpChannel({
+        hasPanelChannel: true,
+        hasAddress,
+        discordIpChannelId: server.discordIpChannelId,
+      });
 
       if (dryRun) {
         results.push({
           serverId: server.id,
           serverName: server.name,
           status: wasMissing ? "recreated" : "created",
-          detail: wasMissing
-            ? "Would re-create the deleted channel"
-            : "Would create a channel",
+          detail:
+            (wasMissing
+              ? "Would re-create the deleted channel"
+              : "Would create a channel") +
+            (ipPlan.kind === "create" ? " and its IP channel" : ""),
         });
         continue;
       }
 
-      const result = await provisionServerChannel(bot, server.name, {
+      const result = await provisionDiscordChannels(bot, ipServer, {
         prefix: cfg.channelPrefix,
+        serverId: server.id,
       });
 
       if (result.ok && result.webhookUrl) {
-        await db
-          .update(gameServers)
-          .set({
-            discordWebhook: result.webhookUrl,
-            discordChannelId: result.channelId,
-            updatedAt: new Date(),
-          })
-          .where(eq(gameServers.id, server.id));
         results.push({
           serverId: server.id,
           serverName: server.name,
           status: wasMissing ? "recreated" : "created",
           channelName: result.channelName,
+          ipChannelName: result.ipChannelName,
+          ipChannelStatus: result.ipChannelId
+            ? "created"
+            : result.ipSkipped
+              ? "skipped"
+              : "failed",
+          ipChannelDetail: result.ipError,
         });
       } else {
         results.push({

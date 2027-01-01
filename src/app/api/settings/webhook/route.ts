@@ -96,6 +96,11 @@ export async function POST(req: NextRequest) {
           headers,
           body: payload,
           signal: controller.signal,
+          // Never follow a redirect: a public endpoint that answers 302 to
+          // http://127.0.0.1:… would turn this test POST into an SSRF probe
+          // of the panel's own loopback. The dispatch path refuses redirects
+          // for the same reason (webhook-dispatch.ts).
+          redirect: "error",
         });
         const { recordWebhookDelivery } = await import("@/lib/webhook-delivery-log");
         recordWebhookDelivery({

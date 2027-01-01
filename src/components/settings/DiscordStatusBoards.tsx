@@ -125,7 +125,7 @@ export function DiscordStatusBoards({ botReady, revision, onNavigate }: {
             <li>Choose a refresh interval below and press <strong>Apply interval</strong>. This saves immediately.</li>
             <li>Press <strong>Post board</strong> beside the server. The panel posts the first message and keeps it updated.</li>
           </ol>
-          <p className="mt-2 text-[11px] leading-relaxed text-text-muted">Channel headings are separate: they show 🟢/🔴 even with the board off, but require a bot and a channel created by this panel. Discord limits renames to two per channel every ten minutes.</p>
+          <p className="mt-2 text-[11px] leading-relaxed text-text-muted">Channel headings are separate: they show the server name plus 🟢/🔴, the player count and the map even with the board off, but require a bot and a channel created by this panel. Discord limits renames to two per channel every ten minutes. The IP channel is a second channel named after the server’s address.</p>
         </details>
 
         <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border p-3">

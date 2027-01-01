@@ -550,6 +550,8 @@ export interface ProvisionResult {
   channelId?: string;
   channelName?: string;
   webhookUrl?: string;
+  /** True when there was nothing to provision (e.g. no public IP address). */
+  skipped?: boolean;
   error?: string;
 }
 
@@ -709,6 +711,40 @@ export function truncateChannelName(name: string): string {
   return points.length > 100 ? points.slice(0, 100).join("") : safe;
 }
 
+/** Discord's hard limit on a channel name, in code points. */
+export const MAX_CHANNEL_NAME_LENGTH = 100;
+
+/**
+ * Strip characters that cannot appear in a channel name, or that are a
+ * hazard in one.
+ *
+ * Control characters (newlines, tabs, zero-width separators) can break the
+ * Discord API's validation or smuggle a second line into the channel list,
+ * and `@` is stripped so a server named after a mention cannot produce a
+ * channel that looks like one. Whitespace collapses to single spaces — Discord
+ * displays spaces in channel names as dashes anyway.
+ */
+export function sanitizeChannelName(value: string | null | undefined): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff]/g, " ")
+    .replace(/@/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Take the first `max` code points of a string (never splitting an emoji). */
+function clampCodePoints(value: string, max: number): string {
+  if (max <= 0) return "";
+  const points = [...value];
+  return points.length > max ? points.slice(0, max).join("") : value;
+}
+
+/** Cap a channel heading at Discord's limit without lowercasing it. */
+function fitChannelName(name: string): string {
+  return clampCodePoints(name, MAX_CHANNEL_NAME_LENGTH);
+}
+
 /** Discord refuses an empty channel name; this is the fallback. */
 export const DEFAULT_CHANNEL_LABEL = "server";
 
@@ -718,7 +754,8 @@ export const DEFAULT_CHANNEL_LABEL = "server";
  *
  * The WolfET bots title their channels `🟢 et: (5) - et_beach`, and that is the
  * shape operators recognise, so the label is derived from the game rather than
- * the (often long) server name.
+ * the (often long) server name. When a server name is available the heading
+ * uses it instead (see `statusChannelName`), falling back to this label.
  */
 export function statusChannelLabel(gameSlug: string | null | undefined, gameName: string | null | undefined): string {
   if (gameSlug === "wolfenstein-et") return "ET";
@@ -733,18 +770,178 @@ export function statusChannelLabel(gameSlug: string | null | undefined, gameName
  * 🔴 when it is down. The original WolfET bot turned the dot orange when
  * the server was online but empty; operators found that ambiguous, so the
  * dot means *up* or *down* — the player count is right next to it.
+ *
+ * The name carries the *server's* name as well as the live information, so
+ * a channel reads `🟢 my-server: (5) - et_beach` rather than a bare game
+ * label. `label` is the fallback used when the server name is unusable (or
+ * not supplied, as the pure tests do).
+ *
+ * Discord caps channel names at 100 code points. A long server name is
+ * shortened so the status, player count and map are never pushed out; the
+ * map is capped first because it is the least important part of the heading.
  */
 export function statusChannelName(view: {
+  serverName?: string | null;
   online: boolean;
   players?: number;
   map?: string;
 }, label = "ET"): string {
-  if (!view.online) return `🔴 ${label}: Server Offline`;
+  const name =
+    sanitizeChannelName(view.serverName) ||
+    sanitizeChannelName(label) ||
+    DEFAULT_CHANNEL_LABEL;
+  if (!view.online) return fitChannelName(`🔴 ${name}: Server Offline`);
   // Unknown count (query port unreachable) is shown as "?" rather than the
   // misleading "(0)".
   const count = view.players !== undefined ? `(${view.players})` : "(?)";
-  const map = view.map?.trim() ? view.map.trim() : "unknown-map";
-  return `🟢 ${label}: ${count} - ${map}`;
+  const map = clampCodePoints(sanitizeChannelName(view.map) || "unknown-map", 48);
+  const head = "🟢 ";
+  const tail = `: ${count} - ${map}`;
+  const remaining =
+    MAX_CHANNEL_NAME_LENGTH - [...head].length - [...tail].length;
+  const fitted = clampCodePoints(name, Math.max(remaining, 1)).trim() || name.slice(0, 1);
+  return fitChannelName(`${head}${fitted}${tail}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  IP channel — a second channel per server whose name IS the server's IP
+//
+//  The status channel answers "is it up and who is playing". Players joining
+//  need the address, and a channel named `1.2.3.4:25565` is both a label in
+//  the channel list and the easiest thing in Discord to copy. Its topic
+//  carries the server name, game and query port so the context is not lost.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The public address a player connects to, or null when none is configured. */
+export function serverConnectAddress(server: {
+  ipv4?: string | null;
+  ipv6?: string | null;
+  port?: number | null;
+  /** Fallback host (e.g. the node's hostname) when no public IP is stored. */
+  host?: string | null;
+}): string | null {
+  const v4 = (server.ipv4 ?? "").trim();
+  const v6 = (server.ipv6 ?? "").trim();
+  const host = (server.host ?? "").trim();
+  let hostPart: string | null = null;
+  // "0.0.0.0" is the create-flow default for "bind on all interfaces" — it is
+  // not an address anyone can connect to.
+  if (v4 && v4 !== "0.0.0.0" && v4 !== "::") hostPart = v4;
+  else if (v6 && v6 !== "::" && v6 !== "0.0.0.0") {
+    hostPart = v6.includes(":") ? `[${v6}]` : v6;
+  } else if (host && host !== "localhost" && host !== "127.0.0.1" && host !== "0.0.0.0") {
+    hostPart = host;
+  }
+  if (!hostPart) return null;
+  return server.port ? `${hostPart}:${server.port}` : hostPart;
+}
+
+/** The channel name that carries the server's IP (and port). */
+export function ipChannelName(server: {
+  ipv4?: string | null;
+  ipv6?: string | null;
+  port?: number | null;
+  host?: string | null;
+}): string | null {
+  const address = serverConnectAddress(server);
+  return address ? truncateChannelName(address) : null;
+}
+
+/** The channel topic: the context the name cannot hold. Capped to 1024 chars. */
+export function ipChannelTopic(server: {
+  name?: string | null;
+  gameName?: string | null;
+  ipv4?: string | null;
+  ipv6?: string | null;
+  port?: number | null;
+  queryPort?: number | null;
+  host?: string | null;
+}): string {
+  const address = serverConnectAddress(server) ?? "no public address configured";
+  const parts = [`Connection info for ${server.name || "server"}`];
+  if (server.gameName) parts.push(server.gameName);
+  parts.push(`Address: ${address}`);
+  if (server.queryPort) parts.push(`Query port: ${server.queryPort}`);
+  return clampCodePoints(parts.join(" · "), 1024);
+}
+
+/**
+ * Create the IP channel for a server. No webhook is created: this channel is
+ * reference information, and every notification already goes to the status
+ * channel. Returns `ok: false` (never throws) when no public address exists
+ * or Discord refuses the call.
+ */
+export async function provisionIpChannel(
+  cfg: BotConfig,
+  server: {
+    name: string;
+    gameName?: string | null;
+    ipv4?: string | null;
+    ipv6?: string | null;
+    port: number;
+    queryPort?: number | null;
+    host?: string | null;
+  }
+): Promise<ProvisionResult> {
+  const name = ipChannelName(server);
+  if (!name) {
+    return {
+      ok: false,
+      skipped: true,
+      error: "No public IP address is configured for this server, so an IP channel cannot be created",
+    };
+  }
+
+  const channel = await discordApi(cfg, `/guilds/${encodeURIComponent(cfg.guildId)}/channels`, {
+    method: "POST",
+    body: JSON.stringify({
+      name,
+      type: 0, // GUILD_TEXT
+      topic: ipChannelTopic(server),
+      ...(cfg.categoryId ? { parent_id: cfg.categoryId } : {}),
+    }),
+  });
+  if (!channel.ok) return { ok: false, error: channel.error };
+
+  const channelId = String(channel.data.id ?? "");
+  if (!channelId) return { ok: false, error: "Discord did not return a channel id" };
+  return { ok: true, channelId, channelName: name };
+}
+
+/**
+ * Rename and re-topic an existing IP channel after the server's address,
+ * port, query port or name changed. Same Discord rename budget as the status
+ * heading; callers apply it when the server is edited, not on a timer.
+ */
+export async function updateIpChannel(
+  cfg: BotConfig,
+  channelId: string,
+  server: {
+    name: string;
+    gameName?: string | null;
+    ipv4?: string | null;
+    ipv6?: string | null;
+    port: number;
+    queryPort?: number | null;
+    host?: string | null;
+  }
+): Promise<ProvisionResult> {
+  if (!/^\d{5,25}$/.test(channelId)) return { ok: false, error: "Invalid channel id" };
+  const name = ipChannelName(server);
+  if (!name) {
+    return {
+      ok: false,
+      skipped: true,
+      error: "No public IP address is configured for this server, so the IP channel cannot be renamed",
+    };
+  }
+  const res = await discordApi(cfg, `/channels/${encodeURIComponent(channelId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name, topic: ipChannelTopic(server) }),
+  });
+  return res.ok
+    ? { ok: true, channelId, channelName: name }
+    : { ok: false, error: res.error };
 }
 
 /**

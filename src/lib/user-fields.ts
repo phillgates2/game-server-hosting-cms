@@ -63,6 +63,33 @@ export function normalizeProfileText(raw: unknown, label: string, max = MAX_PROF
   return { ok: true, value: text || null };
 }
 
+/**
+ * The profile "website" field is rendered as an `<a href>` in the profile
+ * panel, so it is not free text: `javascript:alert(document.cookie)` in there
+ * executes in the panel's origin the moment anyone clicks the link (including
+ * an admin looking at someone else's profile). Only absolute http(s) URLs are
+ * accepted, and they must parse.
+ */
+export function normalizeWebsite(raw: unknown): FieldCheck<string | null> {
+  const text = String(raw ?? "").trim();
+  if (!text) return { ok: true, value: null };
+  if (text.length > MAX_PROFILE_FIELD_LENGTH) {
+    return { ok: false, error: `website is limited to ${MAX_PROFILE_FIELD_LENGTH} characters` };
+  }
+  if (!/^https?:\/\//i.test(text)) {
+    return { ok: false, error: "website must be an absolute http:// or https:// URL" };
+  }
+  try {
+    const parsed = new URL(text);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { ok: false, error: "website must be an absolute http:// or https:// URL" };
+    }
+  } catch {
+    return { ok: false, error: "website must be a valid http:// or https:// URL" };
+  }
+  return { ok: true, value: text };
+}
+
 export function checkPassword(raw: unknown): FieldCheck<string> {
   const password = String(raw ?? "");
   if (password.length < 8 || password.length > 256) {

@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { db } from "@/db";
 import { authSessions } from "@/db/schema";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, ne } from "drizzle-orm";
 import { WriteThrottle } from "./write-throttle";
 import { oncePerProcess } from "./once-per-process";
 
@@ -162,4 +162,36 @@ export async function revokeSessionById(id: number, requesterId: number, isAdmin
   if (!isAdmin && row.userId !== requesterId) return false;
   await db.update(authSessions).set({ revokedAt: new Date() }).where(eq(authSessions.id, id));
   return true;
+}
+
+/**
+ * Kill every active session for a user except `keepToken` (the browser that
+ * just changed its own password, if any).
+ *
+ * A password change that leaves old sessions alive is only half a password
+ * change: a token stolen from an old machine or a shared box stays valid for
+ * the rest of its seven days, and the operator who reset a leaked account's
+ * password has no way to cut the intruder off. Called after any password
+ * write — self-service, admin reset, or password-reset link.
+ *
+ * Best-effort: a failure here must never undo a password that was already
+ * changed (the caller has already committed it).
+ */
+export async function revokeSessionsForUser(
+  userId: number,
+  keepToken?: string | null
+): Promise<number> {
+  try {
+    await ensureSessionsTable();
+    const keepHash = keepToken ? hashSessionToken(keepToken) : null;
+    const keep = keepHash ? ne(authSessions.tokenHash, keepHash) : undefined;
+    const revoked = await db
+      .update(authSessions)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(authSessions.userId, userId), isNull(authSessions.revokedAt), keep))
+      .returning({ id: authSessions.id });
+    return revoked.length;
+  } catch {
+    return 0;
+  }
 }

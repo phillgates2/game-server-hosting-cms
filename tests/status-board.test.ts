@@ -439,7 +439,7 @@ describe("channel heading (🟢/🔴 in the channel name)", () => {
       assert.equal(down.ok, true, `heading rename failed: ${down.error}`);
       assert.equal(down.renamed, true);
       // Discord lowercases channel names, so the applied name comes back lower.
-      assert.equal(down.name, "🔴 et: server offline");
+      assert.equal(down.name, "🔴 et heading: server offline");
       assert.equal(gameQueries, 0, "a down server must not be queried");
 
       // Same state again, inside the cool-down: nothing is sent to Discord.
@@ -451,9 +451,9 @@ describe("channel heading (🟢/🔴 in the channel name)", () => {
       const running = { ...server, status: "running" };
       const up = await syncChannelHeading(running);
       assert.equal(up.ok, true, `heading rename failed: ${up.error}`);
-      assert.equal(up.name, "🟢 et: (1) - et_beach");
+      assert.equal(up.name, "🟢 et heading: (1) - et_beach");
       assert.ok(gameQueries > 0, "an up server is probed for map and players");
-      assert.deepEqual(renames, ["🔴 et: server offline", "🟢 et: (1) - et_beach"]);
+      assert.deepEqual(renames, ["🔴 et heading: server offline", "🟢 et heading: (1) - et_beach"]);
 
       // A count change inside the cool-down waits — Discord only allows two
       // renames per ten minutes per channel, and a 429 leaves the heading
@@ -475,7 +475,7 @@ describe("channel heading (🟢/🔴 in the channel name)", () => {
       // …but going down is applied immediately, cool-down or not.
       const back = await syncChannelHeading(server);
       assert.equal(back.renamed, true, "a status change must bypass the cool-down");
-      assert.equal(renames[2], "🔴 et: server offline");
+      assert.equal(renames[2], "🔴 et heading: server offline");
     } finally {
       globalThis.fetch = realFetch;
       delete process.env.DISCORD_BOT_TOKEN;
@@ -528,7 +528,7 @@ describe("channel heading (🟢/🔴 in the channel name)", () => {
       // question the heading answers.
       const first = await syncChannelHeading(server);
       assert.equal(first.renamed, true, `expected a green dot, got ${first.skipped}`);
-      assert.equal(first.name, "🟢 et: (?) - unknown-map");
+      assert.equal(first.name, "🟢 slow query: (?) - unknown-map");
       assert.equal(renames, 1);
 
       // From here the dot on screen is already correct. Once the cool-down has

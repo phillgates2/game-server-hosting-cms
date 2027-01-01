@@ -360,7 +360,11 @@ console.log("\nH2/H3 auth enforcement wiring");
   const serverIdRoute = read("../src/app/api/servers/[id]/route.ts");
   check(
     "server create validates ports",
-    /validatePorts\(/.test(serversRoute) && !/const serverPort = Number\(port\)/.test(serversRoute)
+    // The create route allocates through `allocateServerPorts`, which runs
+    // every port through `validatePorts` — that wrapper is the validator here.
+    (/allocateServerPorts\(/.test(serversRoute) || /validatePorts\(/.test(serversRoute)) &&
+      /validatePorts\(/.test(read("../src/lib/server-lifecycle.ts")) &&
+      !/const serverPort = Number\(port\)/.test(serversRoute)
   );
   check("server update validates ports", /validatePorts\(/.test(serverIdRoute));
   check("server clone validates ports", /validatePorts\(/.test(cloneRouteP));
@@ -807,6 +811,26 @@ console.log("\nH2/H3 auth enforcement wiring");
       /You cannot remove your own admin role/.test(userPatch) &&
       /That email is already in use/.test(userPatch)
   );
+  // The profile PATCH had no server-side validation at all: the browser
+  // asked for six characters and the route checked nothing, and `website` was
+  // written straight into an <a href> — so `javascript:…` became a link that
+  // ran in the panel's own origin.
+  const profilePatch = read("../src/app/api/auth/profile/route.ts");
+  check(
+    "the profile route validates its own fields and cannot store a javascript: link",
+    /normalizeWebsite\(body\.website\)/.test(profilePatch) &&
+      /normalizeEmail\(body\.email\)/.test(profilePatch) &&
+      /checkPassword\(body\.newPassword\)/.test(profilePatch) &&
+      /normalizeProfileText\(body\.bio/.test(profilePatch) &&
+      /normalizeWebsite\(body\.website\)/.test(userPatch)
+  );
+  check(
+    "a password change ends the sessions the old password let in",
+    /revokeSessionsForUser\(auth\.userId, getTokenFromHeaders\(req\.headers\)\)/.test(profilePatch) &&
+      /revokeSessionsForUser/.test(userPatch) &&
+      /revokeSessionsForUser\(row\.userId, null\)/.test(read("../src/app/api/auth/reset-password/route.ts")) &&
+      /export async function revokeSessionsForUser/.test(read("../src/lib/session-store.ts"))
+  );
 
   // Live status boards: webhooks may only edit their OWN messages, so the
   // refresh path must hit /webhooks/{id}/{token}/messages/{id} — and the
@@ -889,10 +913,15 @@ console.log("\nH2/H3 auth enforcement wiring");
       /setCachedView/.test(read("../src/lib/status-board.ts")) &&
       /STATUS_CACHE_MS/.test(read("../src/lib/status-cache.ts"))
   );
+  const discordLib = read("../src/lib/discord.ts");
   check(
     "the channel dot is green whenever the server is up (no amber state)",
-    /return `🟢/.test(read("../src/lib/discord.ts")) &&
-      !/🟠/.test(read("../src/lib/discord.ts"))
+    // The heading carries the server name now, so the green/red prefixes are
+    // assembled by `statusChannelName` rather than returned in one literal.
+    /export function statusChannelName/.test(discordLib) &&
+      /const head = "🟢 "/.test(discordLib) &&
+      /`🔴 \$\{name\}: Server Offline`/.test(discordLib) &&
+      !/🟠/.test(discordLib)
   );
   check(
     "the color name generator is deterministic and used by the roles editor",
@@ -1474,52 +1503,100 @@ console.log("\nSource modding (Metamod / SourceMod)");
 }
 
 
-// ── Discord OAuth sign-in ──────────────────────────────────────────────
-console.log("\nDiscord OAuth sign-in");
+// ── Third-party sign-in (Discord, Google, Facebook, GitHub) ─────────────
+console.log("\nThird-party sign-in");
 {
   const fs = require("node:fs") as typeof import("node:fs");
   const read = (p: string) => fs.readFileSync(new URL(p, import.meta.url), "utf8");
 
-  const oauth = read("../src/lib/discord-oauth.ts");
+  const providers = read("../src/lib/oauth-providers.ts");
   check(
-    "the OAuth decision matrix refuses 2FA bypass and under-age account creation",
-    /if \(s\.twoFactorEnabled\) return "2fa"/.test(oauth) &&
-      /if \(s\.ageVerificationEnabled\) return "age_gate"/.test(oauth) &&
-      /if \(!s\.registrationEnabled\) return "no_register"/.test(oauth)
+    "the provider registry is https-only with a fixed endpoint per provider",
+    /OAUTH_PROVIDERS = \["discord", "google", "facebook", "github"\]/.test(providers) &&
+      (providers.match(/https:\/\//g) ?? []).length >= 12 &&
+      !/authorizeUrl: `/.test(providers) &&
+      !/process\.env\[.*URL/.test(providers)
+  );
+  check(
+    "discord keeps its registered callback path; the rest live under /api/auth/oauth",
+    /callbackPath: "\/api\/auth\/discord\/callback"/.test(providers) &&
+      /callbackPath: "\/api\/auth\/oauth\/google\/callback"/.test(providers) &&
+      /callbackPath: "\/api\/auth\/oauth\/facebook\/callback"/.test(providers) &&
+      /callbackPath: "\/api\/auth\/oauth\/github\/callback"/.test(providers)
   );
 
-  const callback = read("../src/app/api/auth/discord/callback/route.ts");
+  const flow = read("../src/lib/oauth-flow.ts");
   check(
-    "the callback verifies state, demands a verified email, and routes through the decision matrix",
-    /state !== cookieState/.test(callback) &&
-      /me\.verified !== true/.test(callback) &&
-      /oauthLoginDecision\(\{/.test(callback) &&
-      /if \(decision === "age_gate"\) return outcome\(req, "age_gate"\)/.test(callback) &&
-      /if \(decision === "2fa"\) return outcome\(req, "2fa"\)/.test(callback)
+    "the callback compares state against the provider-bound cookie",
+    /cookie\.provider !== providerId \|\| cookie\.state !== state/.test(flow) &&
+      /decodeOAuthStateCookie\(req\.cookies\.get\(OAUTH_STATE_COOKIE\)/.test(flow) &&
+      /res\.cookies\.delete\(OAUTH_STATE_COOKIE\)/.test(flow)
+  );
+  check(
+    "a third-party identity never bypasses 2FA — the callback stops at a pending ticket",
+    /decision === "two_factor"/.test(flow) &&
+      /signPendingToken\(\s*"oauth_2fa"/.test(flow) &&
+      /res\.cookies\.set\(OAUTH_PENDING_COOKIE/.test(flow) &&
+      // and the ticket is not a session: verifyToken refuses any other typ
+      /decoded\.typ !== undefined && decoded\.typ !== "session"/.test(read("../src/lib/auth.ts")) &&
+      /verifyPendingToken<PendingTwoFactor>\(raw, "oauth_2fa"\)/.test(flow)
+  );
+  check(
+    "an unverified email can label a new account but never sign into an existing one",
+    /if \(userId === null && identity\.email && identity\.emailVerified\)/.test(flow) &&
+      /emailVerified: false/.test(providers)
+  );
+  check(
+    "suspended accounts are refused, and new accounts need the terms and the age gate",
+    /decision === "suspended"/.test(flow) &&
+      /checkLegalAcceptance\(\{/.test(flow) &&
+      /checkMinimumAge\(body\.dateOfBirth/.test(flow) &&
+      /if \(!policy\.registrationEnabled\)/.test(flow)
+  );
+  check(
+    "the redirect URI comes from the request origin, never from the query string",
+    /redirectUriFor\(req, providerId\)/.test(flow) &&
+      /function redirectUriFor\(req: NextRequest, id: OAuthProviderId\)/.test(flow) &&
+      !/searchParams\.get\("redirect_uri"|"redirect"/.test(flow)
+  );
+  check(
+    "the token exchange and profile fetch never follow redirects",
+    (flow.match(/redirect: "error"/g) ?? []).length >= 3
+  );
+  check(
+    "the legacy discord routes delegate to the shared flow instead of duplicating it",
+    /startOAuth\(req, "discord"\)/.test(read("../src/app/api/auth/discord/route.ts")) &&
+      /handleOAuthCallback\(req, "discord"\)/.test(read("../src/app/api/auth/discord/callback/route.ts")) &&
+      !/oauthLoginDecision/.test(read("../src/app/api/auth/discord/callback/route.ts"))
+  );
+  check(
+    "the public provider config exposes no credentials",
+    !/clientSecret/.test(read("../src/app/api/auth/oauth/config/route.ts")) &&
+      !/clientId/.test(read("../src/app/api/auth/oauth/config/route.ts"))
   );
 
-  const authorize = read("../src/app/api/auth/discord/route.ts");
+  const oauthSettings = read("../src/app/api/settings/oauth/route.ts");
   check(
-    "the authorize endpoint uses a random state bound to a short-lived cookie",
-    /randomBytes\(16\)\.toString\("hex"\)/.test(authorize) &&
-      /OAUTH_STATE_COOKIE, state, \{/.test(authorize) &&
-      /scope.*identify email|scope", "identify email"/.test(authorize) &&
-      /maxAge: 600/.test(authorize)
+    "the provider settings route is admin-only, never returns a secret, and refuses unknown providers",
+    /hasPermission\(auth\.userId, "panel\.settings", auth\.keyScope\)/.test(oauthSettings) &&
+      /hasSecret: Boolean\(configs\[p\.id\]\?\.clientSecret\)/.test(oauthSettings) &&
+      !/clientSecret: configs\[p\.id\]/.test(oauthSettings) &&
+      /isOAuthProvider\(provider\)/.test(oauthSettings)
   );
 
-  const settingsRoute = read("../src/app/api/settings/discord/route.ts");
+  const register = read("../src/app/api/auth/register/route.ts");
   check(
-    "the OAuth secret is write-only: masked in GET, validated on save",
-    /oauthConfigured: isOauthConfigured\(s\)/.test(settingsRoute) &&
-      !/oauthClientSecret: s\.oauthClientSecret/.test(settingsRoute) &&
-      /OAuth client ID must be a numeric Discord application ID/.test(settingsRoute)
+    "registration can mint a 2FA secret, and both 2FA entry points share one TOTP implementation",
+    /enableTwoFactor === true/.test(register) &&
+      /issueTotpSecret\(created\.username\)/.test(register) &&
+      /issueTotpSecret/.test(read("../src/app/api/auth/2fa/setup/route.ts")) &&
+      /TOTP_ISSUER = "GameServer Manager"/.test(read("../src/lib/totp.ts"))
   );
 
   const siteSettings = read("../src/app/api/site-settings/route.ts");
   check(
-    "the public site-settings allowlist cannot serve the OAuth secret",
-    !/discord_oauth_client_secret/.test(siteSettings) &&
-      /PUBLIC_KEYS/.test(siteSettings)
+    "the public site-settings allowlist cannot serve any OAuth secret",
+    !/oauth_client_secret/.test(siteSettings) && /PUBLIC_KEYS/.test(siteSettings)
   );
 }
 
@@ -2438,6 +2515,18 @@ console.log("\nHOOK outbound webhook SSRF guard and delivery wiring");
       /validateWebhookUrl/.test(hookRoute) &&
       !/secret/.test("") &&
       !/\bvalue: secret\b/.test(hookRoute)
+  );
+
+  // The saved URL is validated before the test POST, but validation alone
+  // does not stop a redirect: a public endpoint that answers 302 to
+  // http://127.0.0.1:… would have the panel POST the signed test payload into
+  // its own loopback. The dispatch path refuses redirects; the test button
+  // must too.
+  check(
+    "the webhook test-send never follows a redirect (no SSRF-via-redirect)",
+    /redirect: "error"/.test(hookRoute) &&
+      /fetch\(urlCheck\.url, \{[\s\S]*redirect: "error"/.test(hookRoute) &&
+      /redirect: "error"/.test(read("../src/lib/webhook-dispatch.ts"))
   );
 }
 

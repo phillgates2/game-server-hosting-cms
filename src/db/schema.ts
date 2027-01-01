@@ -10,6 +10,7 @@ import {
   jsonb,
   real,
   index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 // ── Roles & Permissions ───────────────────────────────────────
@@ -174,6 +175,12 @@ export const gameServers = pgTable("game_servers", {
   discordNotifyPlayers: boolean("discord_notify_players").default(true),
   /** Channel the panel provisioned for this server, so it can be cleaned up. */
   discordChannelId: text("discord_channel_id"),
+  /**
+   * Second channel the panel provisioned for this server, named after the
+   * server's IP address so players can copy it. Informational only — the
+   * status channel above owns notifications.
+   */
+  discordIpChannelId: text("discord_ip_channel_id"),
   /**
    * Live status board: one message in the server's Discord channel that the
    * background loop keeps refreshed with the status dot, map and roster.
@@ -699,4 +706,28 @@ export const legalAcceptances = pgTable("legal_acceptances", {
   acceptedAt: timestamp("accepted_at").defaultNow().notNull(),
 }, (t) => ({
     legal_acceptances_user_id_idx: index("legal_acceptances_user_id_idx").on(t.userId),
+}));
+
+// ── Third-party sign-in identities ──────────────────────────
+// One row per (provider, provider account). A panel account may link several
+// providers, and the provider's own id is what we look up on every callback —
+// so a user who changes their email keeps signing in with the same button,
+// and an email that moves to somebody else cannot follow the account.
+export const oauthIdentities = pgTable("oauth_identities", {
+  id: serial("id").primaryKey(),
+  provider: varchar("provider", { length: 16 }).notNull(),
+  /** The provider's id for this account, e.g. Discord's snowflake. */
+  providerAccountId: varchar("provider_account_id", { length: 64 }).notNull(),
+  userId: integer("user_id")
+    .references(() => users.id, { onDelete: "cascade" })
+    .notNull(),
+  /** Last email the provider reported; label only, never used to authenticate. */
+  email: varchar("email", { length: 254 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => ({
+  oauth_identities_provider_account_uniq: uniqueIndex("oauth_identities_provider_account_uniq").on(
+    t.provider,
+    t.providerAccountId
+  ),
+  oauth_identities_user_id_idx: index("oauth_identities_user_id_idx").on(t.userId),
 }));

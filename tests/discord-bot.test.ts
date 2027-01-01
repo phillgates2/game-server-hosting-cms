@@ -178,6 +178,92 @@ describe("provisionServerChannel", () => {
   });
 });
 
+describe("IP channel provisioning", () => {
+  test("creates a channel named after the server's IP", async () => {
+    const { provisionIpChannel } = await import("../src/lib/discord");
+    let sent: Record<string, unknown> = {};
+
+    await withStubDiscord(
+      ({ url, method, body }) => {
+        if (method === "POST" && url === "/guilds/123/channels") {
+          sent = JSON.parse(body);
+          return { status: 200, json: { id: "555" } };
+        }
+        return { status: 404, text: "" };
+      },
+      async (calls) => {
+        const res = await provisionIpChannel(CFG, {
+          name: "My Server",
+          gameName: "Minecraft",
+          ipv4: "203.0.113.7",
+          port: 25565,
+          queryPort: 25566,
+        });
+        assert.equal(res.ok, true);
+        assert.equal(res.channelId, "555");
+        assert.equal(res.channelName, "203.0.113.7:25565");
+        assert.equal(sent.name, "203.0.113.7:25565");
+        assert.equal(sent.type, 0);
+        assert.equal(sent.parent_id, "999");
+        assert.match(String(sent.topic), /My Server/);
+        assert.match(String(sent.topic), /203\.0\.113\.7:25565/);
+        assert.deepEqual(calls, ["POST /guilds/123/channels"]);
+      }
+    );
+  });
+
+  test("is skipped without a usable address, without calling Discord", async () => {
+    const { provisionIpChannel } = await import("../src/lib/discord");
+    await withStubDiscord(
+      () => ({ status: 200, json: { id: "1" } }),
+      async (calls) => {
+        const res = await provisionIpChannel(CFG, { name: "No IP", ipv4: "0.0.0.0", port: 25565 });
+        assert.equal(res.ok, false);
+        assert.equal(res.skipped, true);
+        assert.match(String(res.error), /No public IP/);
+        assert.equal(calls.length, 0);
+      }
+    );
+  });
+
+  test("renaming an IP channel PATCHes the new address and topic", async () => {
+    const { updateIpChannel } = await import("../src/lib/discord");
+    let sent: Record<string, unknown> = {};
+    await withStubDiscord(
+      ({ url, method, body }) => {
+        if (method === "PATCH" && url === "/channels/555000111") {
+          sent = JSON.parse(body);
+          return { status: 200, json: { id: "555000111" } };
+        }
+        return { status: 404, text: "" };
+      },
+      async () => {
+        const res = await updateIpChannel(CFG, "555000111", {
+          name: "My Server",
+          ipv4: "198.51.100.9",
+          port: 27015,
+        });
+        assert.equal(res.ok, true);
+        assert.equal(res.channelName, "198.51.100.9:27015");
+        assert.equal(sent.name, "198.51.100.9:27015");
+        assert.match(String(sent.topic), /198\.51\.100\.9:27015/);
+      }
+    );
+  });
+
+  test("a junk channel id is refused before any request", async () => {
+    const { updateIpChannel } = await import("../src/lib/discord");
+    await withStubDiscord(
+      () => ({ status: 200, json: { id: "1" } }),
+      async (calls) => {
+        const res = await updateIpChannel(CFG, "../../channels", { name: "S", ipv4: "1.2.3.4", port: 1 });
+        assert.equal(res.ok, false);
+        assert.equal(calls.length, 0);
+      }
+    );
+  });
+});
+
 describe("verifyBot", () => {
   test("returns the guild name on success", async () => {
     const { verifyBot } = await import("../src/lib/discord");

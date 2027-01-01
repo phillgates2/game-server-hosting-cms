@@ -145,7 +145,7 @@ export async function POST(req: NextRequest) {
     if (modError) return NextResponse.json({ error: modError }, { status: 400 });
 
     const [node] = await db
-      .select({ isLocal: nodes.isLocal, gameServerPath: nodes.gameServerPath, maintenanceMode: nodes.maintenanceMode })
+      .select({ isLocal: nodes.isLocal, gameServerPath: nodes.gameServerPath, maintenanceMode: nodes.maintenanceMode, ipv4: nodes.ipv4, ipv6: nodes.ipv6, hostname: nodes.hostname })
       .from(nodes)
       .where(eq(nodes.id, Number(nodeId)))
       .limit(1);
@@ -263,30 +263,37 @@ export async function POST(req: NextRequest) {
     // Only when a bot is configured and auto-channel is on, and only when the
     // server does not already carry its own webhook. Failure is reported to the
     // caller but never fails the creation: the server exists and is usable.
-    let discord: { channel?: string; error?: string } | undefined;
+    let discord: { channel?: string; ipChannel?: string; ipError?: string; error?: string } | undefined;
     if (!discordWebhook) {
       try {
         const { getDiscordSettings } = await import("@/lib/discord-settings");
         const cfg = await getDiscordSettings();
 
         if (cfg.autoChannel && cfg.botToken && cfg.guildId) {
-          const { provisionServerChannel } = await import("@/lib/discord");
-          const result = await provisionServerChannel(
+          const { provisionDiscordChannels } = await import("@/lib/discord-channels");
+          const result = await provisionDiscordChannels(
             { token: cfg.botToken, guildId: cfg.guildId, categoryId: cfg.categoryId || null },
-            name,
-            { prefix: cfg.channelPrefix }
+            {
+              name,
+              gameName: game?.name ?? null,
+              ipv4: ipv4 || null,
+              ipv6: ipv6 || null,
+              port: serverPort,
+              queryPort: serverQueryPort,
+              // The node's hostname is the fallback address when the server
+              // has no public IP configured (the create flow defaults to
+              // 0.0.0.0, which is a bind address, not a connection address).
+              host: node?.ipv4 || node?.hostname || null,
+            },
+            { prefix: cfg.channelPrefix, serverId: server.id }
           );
 
           if (result.ok && result.webhookUrl) {
             // Store the generated webhook so every later notification uses the
             // ordinary webhook path and costs no further bot API calls.
-            await db
-              .update(gameServers)
-              .set({ discordWebhook: result.webhookUrl, discordChannelId: result.channelId })
-              .where(eq(gameServers.id, server.id));
             server.discordWebhook = result.webhookUrl;
             server.discordChannelId = result.channelId ?? null;
-            discord = { channel: result.channelName };
+            discord = { channel: result.channelName, ipChannel: result.ipChannelName, error: result.ipError };
 
             const { notifyServerCreated } = await import("@/lib/discord");
             const { maxPlayersFrom } = await import("@/lib/players");

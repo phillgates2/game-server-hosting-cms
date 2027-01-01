@@ -46,13 +46,55 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   return bcrypt.compare(password, hash);
 }
 
+/**
+ * Session tokens carry `typ: "session"`. Anything else signed with this
+ * secret — the short-lived third-party sign-in hand-off tokens in
+ * `oauth-flow.ts` — is a *different* kind of token, and `verifyToken` refuses
+ * it outright so a hand-off can never be replayed as a session.
+ */
 export function createToken(payload: { userId: number; role: string }): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: `${sessionDays}d` });
+  return jwt.sign({ ...payload, typ: "session" }, JWT_SECRET, { expiresIn: `${sessionDays}d` });
 }
 
 export function verifyToken(token: string): { userId: number; role: string } | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as { userId: number; role: string };
+    const decoded = jwt.verify(token, JWT_SECRET) as {
+      userId?: unknown;
+      role?: unknown;
+      typ?: unknown;
+    };
+    if (decoded.typ !== undefined && decoded.typ !== "session") return null;
+    if (typeof decoded.userId !== "number" || typeof decoded.role !== "string") return null;
+    return { userId: decoded.userId, role: decoded.role };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Short-lived hand-off token for the OAuth callback.
+ *
+ * The callback and the page it redirects to are separate requests, so the
+ * identity it verified has to travel: it rides in an httpOnly cookie as a
+ * signed token with a `typ` claim naming its purpose. `verifyToken` will not
+ * accept one as a session (see above), and the purpose is checked here so a
+ * "pending registration" token cannot be spent as a "pending 2FA" one.
+ */
+export function signPendingToken(
+  purpose: string,
+  payload: Record<string, unknown>,
+  ttlSeconds: number
+): string {
+  return jwt.sign({ ...payload, typ: `pending:${purpose}` }, JWT_SECRET, {
+    expiresIn: `${Math.max(30, Math.floor(ttlSeconds))}s`,
+  });
+}
+
+export function verifyPendingToken<T>(token: string, purpose: string): T | null {
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as Record<string, unknown>;
+    if (decoded.typ !== `pending:${purpose}`) return null;
+    return decoded as unknown as T;
   } catch {
     return null;
   }

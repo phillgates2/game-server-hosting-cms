@@ -33,6 +33,37 @@ export type BackfillAction =
   | { kind: "skip"; reason: string };
 
 /**
+ * Decide what to do with the server's *IP channel* (the second channel,
+ * named after the address).
+ *
+ * It only ever belongs to a panel-owned status channel: the panel does not
+ * create an IP channel next to a hand-entered webhook, and a server with no
+ * public address has no IP to put in a channel name.
+ */
+export type IpChannelAction =
+  | { kind: "create" }
+  | { kind: "verify" }
+  | { kind: "skip"; reason: string };
+
+export function planIpChannel(server: {
+  /** Panel-owned status channel exists (or was just created). */
+  hasPanelChannel: boolean;
+  /** A usable public address exists for this server. */
+  hasAddress: boolean;
+  /** IP channel the panel provisioned, if any. */
+  discordIpChannelId: string | null;
+}): IpChannelAction {
+  if (server.discordIpChannelId) return { kind: "verify" };
+  if (!server.hasPanelChannel) {
+    return { kind: "skip", reason: "no panel-owned status channel" };
+  }
+  if (!server.hasAddress) {
+    return { kind: "skip", reason: "no public IP address configured" };
+  }
+  return { kind: "create" };
+}
+
+/**
  * Decide what to do with one server, before any Discord call is made.
  *
  * A hand-entered webhook is never *replaced* on the strength of its URL alone:
@@ -79,6 +110,12 @@ export interface BackfillOutcome {
   serverName: string;
   status: "created" | "recreated" | "repaired" | "ok" | "skipped" | "failed";
   channelName?: string;
+  /** The server's IP channel, when it exists or was just created. */
+  ipChannelName?: string;
+  /** What happened to the IP channel, when it differs from the main one. */
+  ipChannelStatus?: "created" | "recreated" | "ok" | "skipped" | "failed";
+  /** Why the IP channel was left alone, when it was. */
+  ipChannelDetail?: string;
   detail?: string;
 }
 

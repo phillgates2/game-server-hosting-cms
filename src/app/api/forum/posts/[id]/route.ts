@@ -6,6 +6,9 @@ import { hasPermission } from "@/lib/permissions";
 import { eq } from "drizzle-orm";
 import { apiError } from "@/lib/api-error";
 
+/** Kept in step with the reply route (forum/threads/[id]) and thread creation. */
+const MAX_POST_LENGTH = 100_000;
+
 // PATCH /api/forum/posts/[id] — Edit post
 export async function PATCH(
   req: NextRequest,
@@ -25,10 +28,16 @@ export async function PATCH(
     const canEditOwn = await hasPermission(auth.userId, "forum.edit_own", auth.keyScope);
     if (!canEditAny && !(isOwner && canEditOwn)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
+    // Same bounds the reply route enforces: an edit is a write like any
+    // other, and an unbounded paste would store a multi-MB row.
     const { body } = await req.json();
-    if (!body) return NextResponse.json({ error: "Body required" }, { status: 400 });
+    const nextBody = String(body ?? "").trim();
+    if (!nextBody) return NextResponse.json({ error: "Body required" }, { status: 400 });
+    if (nextBody.length > MAX_POST_LENGTH) {
+      return NextResponse.json({ error: `body is limited to ${MAX_POST_LENGTH} characters` }, { status: 400 });
+    }
 
-    const [updated] = await db.update(forumPosts).set({ body, updatedAt: new Date() }).where(eq(forumPosts.id, Number(id))).returning();
+    const [updated] = await db.update(forumPosts).set({ body: nextBody, updatedAt: new Date() }).where(eq(forumPosts.id, Number(id))).returning();
     return NextResponse.json({ post: updated });
   } catch (e: unknown) {
     return apiError(e, "Unknown", 500);
