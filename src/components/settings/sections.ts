@@ -23,6 +23,7 @@ export type SettingsSectionId =
   | "alerts"
   | "webhook"
   | "discord"
+  | "oauth"
   | "status";
 
 export type SettingsGroupId = "access" | "operations" | "integrations";
@@ -138,6 +139,17 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
     blurb:
       "Connect your community with a guided setup: notifications, automatic channels, live status boards and Discord sign-in.",
     keywords: ["discord", "bot", "channel", "webhook", "notifications", "backfill", "guild", "setup", "guide", "how to", "token", "intents", "permissions", "oauth", "login", "status board", "commands"],
+    saveMode: "immediate",
+    fieldKeys: [],
+  },
+  {
+    id: "oauth",
+    title: "Third-party sign-in",
+    icon: "🔗",
+    group: "access",
+    blurb:
+      "Sign in and register with Discord, Google, Facebook or GitHub. Each provider is saved on its own.",
+    keywords: ["oauth", "google", "facebook", "github", "discord", "social", "sso", "login"],
     saveMode: "immediate",
     fieldKeys: [],
   },

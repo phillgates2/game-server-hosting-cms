@@ -37,6 +37,7 @@ import {
   PublicStatusBlock,
   WebhookBlock,
 } from "@/components/settings/IntegrationSections";
+import OAuthSettings from "@/components/settings/OAuthSettings";
 
 interface RetentionStats {
   nodeMetrics: number;
@@ -697,6 +698,7 @@ export default function SettingsPanel() {
               <DiscordBackfillBlock />
             </DiscordSettings>
           )}
+          {meta.id === "oauth" && <OAuthSettings />}
           {meta.id === "status" && <PublicStatusBlock />}
         </div>
       </div>

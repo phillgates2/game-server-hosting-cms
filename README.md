@@ -184,7 +184,8 @@ Then visit `http://your-server:3000` to finish setup in the install wizard.
 - **Backups** with one-click restore — automatic before every Steam update (button *and* scheduled), retention-capped and disk-space guarded
 - **Age verification** — registration requires a date of birth; under-16s are refused per the Australian Online Safety Amendment Act 2024
 - **Password reset** — tokenised email flow (one-time link, one hour, hash-only storage), throttled and account-enumeration-proof
-- **Discord login** — optional OAuth sign-in that never bypasses 2FA and never mints accounts around the age gate
+- **Third-party sign-in** — optional "Continue with Discord / Google / Facebook / GitHub" on **both** the sign-in and registration screens. Every provider is configured on one settings screen (client ID + secret, with the redirect URL to paste into its developer portal). Signing in links the provider's account id to the panel account, so changing your email never loses the button; an **unverified** email may label a new account but can never be used to sign into an existing one; a provider sign-in **never bypasses two-factor authentication** (the callback stops and asks for the code before any session exists); a new account is only created after the person confirms a username, accepts the current terms and — when the Australian minimum-age gate is on — declares a date of birth
+- **Two-factor authentication, including at registration** — TOTP (SHA1/6/30) with eight single-use recovery codes, set up from the profile screen or ticked during registration, where the QR code and a confirmation step are shown straight away. Login asks for the code, and a password change (self-service, admin reset or reset link) ends every other session
 - **Player join/leave alerts** — roster diffs every poll, posted to the server's Discord (spam-safe baselines)
 - **Welcome & crash emails** — signup welcomes and crash wake-ups through the existing SMTP layer
 - **Bulk restart & backup** — the multi-select bar now restarts and backs up whole selections
@@ -368,6 +369,10 @@ Only running non-Steam games? Skip it entirely with `--no-steamcmd`.
 | `GSM_FILE_TRANSFER_SECRET` | optional | Key that encrypts stored FTP passwords. Defaults to `JWT_SECRET` |
 | `GSM_PANEL_MASTER_KEY` | optional | The **master key** — the panel's only key (min 16 chars). Guards fresh installs (the "install key"), validates as an unlimited license key, and administers shop/license APIs via the `X-Master-Key` header. `install.sh` generates one by default; you can also generate/rotate it in the panel (API Keys) — stored hash-only, shown once |
 | `GSM_DISABLE_AUTOSTART` | optional | Set `true` to stop servers marked *Start on node boot* from launching when the panel starts |
+| `DISCORD_OAUTH_CLIENT_ID` / `DISCORD_OAUTH_CLIENT_SECRET` | optional | "Sign in with Discord" OAuth application. Also settable under **Settings → Third-party sign-in**, which takes precedence |
+| `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` | optional | "Continue with Google". Redirect URL: `/api/auth/oauth/google/callback` |
+| `FACEBOOK_OAUTH_CLIENT_ID` / `FACEBOOK_OAUTH_CLIENT_SECRET` | optional | "Continue with Facebook". Redirect URL: `/api/auth/oauth/facebook/callback` |
+| `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET` | optional | "Continue with GitHub". Redirect URL: `/api/auth/oauth/github/callback` |
 | `GSM_LOG_FORMAT` | optional | `text` *(default)* or `json` for machine-readable logs |
 | `GSM_LOG_LEVEL` | optional | `debug`, `info` *(default)*, `warn` or `error` |
 | `GSM_ET_EXTRA_SERVERS` | optional | ET servers **outside** the panel for `!etallofoz`, one `host:port[:queryPort]` per line; `#` comments allowed |
@@ -563,7 +568,7 @@ Two places to configure things, split by who they are for:
 
 | Where | What |
 |:--|:--|
-| **Settings** *(Administration)* | Eight screens: **Accounts & registration** (self-registration, default server quota, age verification with the Australian 16+ minimum), **Sign-in & sessions** (login attempt limit, session length, IP allowlist), **Retention & backups** (data retention, backup retention, pre-update auto-backup, export/restore), **Automation** (idle auto-stop, weekly fleet digest, scheduled-task announcements), **Host alerts** (CPU/RAM/disk thresholds and mute windows), **Outbound webhook** (with delivery log), **Discord** (guided setup, notifications, bot & channels, status boards, sign-in) and the **Public status page** embed codes |
+| **Settings** *(Administration)* | Nine screens: **Accounts & registration** (self-registration, default server quota, age verification with the Australian 16+ minimum), **Sign-in & sessions** (login attempt limit, session length, IP allowlist), **Retention & backups** (data retention, backup retention, pre-update auto-backup, export/restore), **Automation** (idle auto-stop, weekly fleet digest, scheduled-task announcements), **Host alerts** (CPU/RAM/disk thresholds and mute windows), **Outbound webhook** (with delivery log), **Discord** (guided setup, notifications, bot & channels, status boards, sign-in), **Third-party sign-in** (Discord / Google / Facebook / GitHub OAuth applications) and the **Public status page** embed codes |
 | **Site Editor** *(✏️ on the public site)* | Panel name, hero text, footer, announcements, navigation links, chat widget, **custom CSS**, and the **Terms of Service / Privacy Policy** text |
 
 Everything in **Settings** overrides the matching environment variable, so you
@@ -669,6 +674,45 @@ With automatic channels on, every server gets **two** channels:
   as `skip` in that case, not as an error.
 - Both channels sit in the configured category and are only created when a bot
   token, server ID and auto-channels are all configured.
+
+</details>
+
+<details>
+<summary><b>🔗 Sign in or register with Discord, Google, Facebook or GitHub</b></summary>
+
+<br>
+
+The sign-in and registration screens can offer **one button per configured
+provider**. Nothing is enabled until you paste a client ID and secret into
+**Settings → Third-party sign-in**, where each provider's card also shows the
+exact redirect URL to register with that provider.
+
+| Provider | Redirect URL to register | Scopes requested |
+|:--|:--|:--|
+| Discord | `https://<panel>/api/auth/discord/callback` *(unchanged — existing registrations keep working)* | `identify email` |
+| Google | `https://<panel>/api/auth/oauth/google/callback` | `openid email profile` |
+| Facebook | `https://<panel>/api/auth/oauth/facebook/callback` | `email public_profile` |
+| GitHub | `https://<panel>/api/auth/oauth/github/callback` | `read:user user:email` |
+
+What a provider sign-in is allowed to do:
+
+- **Sign in** an existing account — linked by the provider's own account id,
+  so an email change never loses the button. With no link yet, a **verified**
+  address may match an existing account and is linked on the spot; an
+  unverified address (Facebook's, for example) can label a new account but can
+  never be used to get into someone else's.
+- **Never bypass 2FA.** If the matched account has two-factor authentication,
+  the callback issues no session: it hands the browser a signed five-minute
+  ticket and asks for a TOTP or recovery code first.
+- **Register** a new account — only when self-registration is open, and only
+  after the person confirms a username, accepts the current terms and, when the
+  age gate is on, declares a date of birth (no provider hands one over).
+- **Never** sign in a suspended or banned account, and never accept a `state`
+  that does not match the httpOnly cookie for that provider.
+
+Secrets are write-only: the settings screen never reads one back, and an empty
+secret field keeps what is stored. The same values can be set through the
+environment (`GOOGLE_OAUTH_CLIENT_ID`, …) for headless installs.
 
 </details>
 

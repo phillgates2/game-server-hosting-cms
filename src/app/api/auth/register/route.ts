@@ -76,6 +76,10 @@ export async function POST(req: NextRequest) {
 
     const { username, email, password, dateOfBirth } = (body ?? {}) as Record<string, unknown>;
     const { acceptedTerms, legalVersion: shownVersion } = (body ?? {}) as Record<string, unknown>;
+    // "Set up two-factor authentication now" — the secret is minted below and
+    // handed back once, already stored but not enabled until the first code is
+    // verified.
+    const wantsTwoFactor = (body as Record<string, unknown>)?.enableTwoFactor === true;
 
     if (typeof username !== "string" || typeof email !== "string" || typeof password !== "string") {
       return NextResponse.json({ error: "All fields required" }, { status: 400 });
@@ -220,11 +224,33 @@ export async function POST(req: NextRequest) {
     const { sendWelcomeEmail } = await import("@/lib/email");
     void sendWelcomeEmail(mail, uname).catch(() => {});
 
+    // Optional: start the 2FA setup as part of registration, so a new account
+    // can be secured in the same sitting instead of being sent to the profile
+    // screen later. The secret is stored but NOT enabled — the response carries
+    // it exactly once and `/api/auth/2fa/verify` turns it on after a code is
+    // confirmed.
+    let twoFactorSetup: { secret: string; qrCode: string; uri: string } | null = null;
+    if (wantsTwoFactor) {
+      try {
+        const { issueTotpSecret } = await import("@/lib/totp");
+        twoFactorSetup = await issueTotpSecret(created.username);
+        await db
+          .update(users)
+          .set({ twoFactorSecret: twoFactorSetup.secret, updatedAt: new Date() })
+          .where(eq(users.id, created.id));
+      } catch {
+        // A QR hiccup must never fail a registration that already succeeded;
+        // the account can still enable 2FA from its profile.
+        twoFactorSetup = null;
+      }
+    }
+
     const token = createToken({ userId: created.id, role: created.role });
 
     const res = NextResponse.json({
       ok: true,
       user: { id: created.id, username: created.username, role: created.role },
+      ...(twoFactorSetup ? { twoFactorSetup } : {}),
     });
     res.cookies.set("gsm_token", token, getCookieOptions(req.headers));
     const { trackIssuedSession } = await import("@/lib/auth");

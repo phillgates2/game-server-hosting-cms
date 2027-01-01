@@ -6,6 +6,46 @@ All notable changes to GameServer Manager are documented here.
 
 ## [Unreleased]
 
+### 🔗 Sign in and register with Discord, Google, Facebook or GitHub — and 2FA at sign-up
+
+- **One button per configured provider**, on both the sign-in and the
+  registration screen. A new **Settings → Third-party sign-in** screen holds a
+  card per provider: client ID, write-only secret, the exact redirect URL to
+  register, and a link to that provider's developer portal. Discord's callback
+  path is unchanged (`/api/auth/discord/callback`), so an existing Discord
+  registration keeps working; Google, Facebook and GitHub use
+  `/api/auth/oauth/<provider>/callback`.
+- **The provider's account id is the link**, stored in a new `oauth_identities`
+  table — so an email change never loses the button, and an address that moves
+  to somebody else cannot follow the account. With no link yet, a **verified**
+  address may match an existing account; Facebook does not report verification,
+  so its email can label a new account but never sign into an existing one.
+- **A provider sign-in never bypasses 2FA.** The callback issues no session for
+  a 2FA account: it hands the browser a signed, five-minute `pending` ticket and
+  the sign-in screen asks for a TOTP or recovery code first. Those tickets carry
+  a `typ` claim, and `verifyToken` now refuses anything that is not
+  `typ: "session"` — a hand-off token structurally cannot be replayed as a
+  session cookie.
+- **Third-party registration is explicit.** A new account is only created when
+  self-registration is open, and only after the person confirms a username,
+  accepts the current terms (the same version-checked consent the password form
+  records) and — when the Australian minimum-age gate is on — declares a date
+  of birth, which no provider supplies.
+- **2FA can be set up during registration.** Ticking "set up two-factor
+  authentication now" mints the secret server-side, returns the QR code once,
+  and walks the new account through confirming a code and saving its eight
+  recovery codes before it lands in the panel. "Skip for now" is always there.
+  Registration also now asks for 8 characters, matching what the server already
+  enforced.
+- **Hardening that came with it:** the token exchange and profile fetch refuse
+  redirects, the redirect URI is built from the request origin (never the query
+  string), the `state` cookie is bound to its provider, the public provider
+  config endpoint returns no credentials, and the settings route refuses unknown
+  providers. `discord-oauth.ts` and its one-purpose decision matrix were
+  replaced by `src/lib/oauth-providers.ts` (registry, parsers, decision) and
+  `src/lib/oauth-flow.ts` (the shared flow), with 26 new unit tests and 11 new
+  `verify:security` rails (528/528).
+
 ### 🏷️ Channel names carry the server name, and every server gets an address channel
 
 Two changes to the automatic Discord channels, both opt-in with the existing

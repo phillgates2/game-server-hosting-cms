@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getDiscordSettings, isOauthConfigured } from "@/lib/discord-settings";
+import { getOAuthConfig } from "@/lib/oauth-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -7,16 +7,14 @@ export const dynamic = "force-dynamic";
 /**
  * GET /api/auth/discord/config — is "Sign in with Discord" available?
  *
- * Public by design (the login screen needs it before anyone is logged in).
- * Answers only a boolean: no client id, no redirect URI, nothing a visitor
- * could not derive from the button existing.
+ * Public by design and answers a boolean only. Kept for the older sign-in
+ * screen; new clients ask `/api/auth/oauth/config` for every provider at once.
  */
 export async function GET() {
   try {
-    const s = await getDiscordSettings();
-    return NextResponse.json({ enabled: isOauthConfigured(s) });
+    const cfg = await getOAuthConfig("discord");
+    return NextResponse.json({ enabled: cfg.configured });
   } catch {
-    // Fresh install with no settings table yet: the feature is simply off.
     return NextResponse.json({ enabled: false });
   }
 }

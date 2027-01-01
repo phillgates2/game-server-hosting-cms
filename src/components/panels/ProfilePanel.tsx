@@ -43,6 +43,7 @@ export default function ProfilePanel() {
   const [serverCount, setServerCount] = useState(0);
   const [postCount, setPostCount] = useState(0);
   const [servers, setServers] = useState<MyServer[]>([]);
+  const [linkedProviders, setLinkedProviders] = useState<string[]>([]);
   const [editMode, setEditMode] = useState(false);
   const [form, setForm] = useState({ email: "", bio: "", location: "", website: "" });
   const [pwForm, setPwForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
@@ -63,6 +64,7 @@ export default function ProfilePanel() {
         setServerCount(data.serverCount || 0);
         setPostCount(data.postCount || 0);
         setServers(data.servers || []);
+        setLinkedProviders(Array.isArray(data.linkedProviders) ? (data.linkedProviders as string[]) : []);
         setForm({
           email: data.profile.email,
           bio: data.profile.bio || "",
@@ -444,6 +446,12 @@ export default function ProfilePanel() {
           <div className="md:col-span-2">
             <TwoFactorManager enabled={Boolean(profile.twoFactorEnabled)} onChanged={() => void loadProfile()} />
           </div>
+          {linkedProviders.length > 0 && (
+            <div>
+              <p className="text-text-muted text-xs mb-1">Sign-in methods</p>
+              <p className="text-sm">Password, {linkedProviders.join(", ")}</p>
+            </div>
+          )}
           <div>
             <p className="text-text-muted text-xs mb-1">Last Login</p>
             <p>{profile.lastLoginAt ? new Date(profile.lastLoginAt).toLocaleString() : "—"}</p>

@@ -65,11 +65,23 @@ export async function GET(req: NextRequest) {
       .from(gameServers)
       .where(eq(gameServers.userId, auth.userId));
 
+    // Which third-party providers are linked to this account. Read-only here:
+    // linking a provider to an existing account is an OAuth callback's job, so
+    // the panel never has to trust a browser-supplied "link this account" flag.
+    let linkedProviders: string[] = [];
+    try {
+      const { listLinkedProviders } = await import("@/lib/oauth-store");
+      linkedProviders = await listLinkedProviders(auth.userId);
+    } catch {
+      linkedProviders = [];
+    }
+
     return NextResponse.json({
       profile: user,
       serverCount: serverCount?.count || 0,
       postCount: postCount?.count || 0,
       servers: myServers,
+      linkedProviders,
     });
   } catch (e: unknown) {
     return apiError(e, "Unknown", 500);

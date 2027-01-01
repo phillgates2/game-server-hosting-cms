@@ -194,6 +194,42 @@ Listed because it is a lot of surface and none of it needed changing.
 
 ---
 
+## 4b. New surface added in this round: third-party sign-in
+
+The panel gained OAuth sign-in with Google, Facebook and GitHub alongside the
+existing Discord button, plus 2FA enrolment at registration. New code is new
+attack surface, so the rules were written down before the code:
+
+- **Endpoints are constants.** A provider is data (`src/lib/oauth-providers.ts`):
+  fixed authorize/token/profile hosts, no operator-supplied URL, so there is no
+  SSRF surface. Token exchange and profile fetch also pass `redirect: "error"`.
+- **`state` is bound to the provider** and compared against an httpOnly,
+  10-minute cookie (`provider.state`); a callback whose cookie is missing,
+  expired or from another provider is refused.
+- **The redirect URI comes from the request origin**, never from the query
+  string, so the consent screen cannot be pointed at an attacker's host.
+- **Hand-off tokens are not sessions.** The callback carries its result to the
+  sign-in screen in a signed `pending` JWT with a `typ` claim; `verifyToken`
+  now rejects any token whose `typ` is not `"session"`, and the pending token
+  is checked for its exact purpose. A pending ticket therefore cannot be
+  replayed as a session cookie.
+- **2FA is never bypassed by a provider sign-in.** A matched account with 2FA
+  gets no session: the callback stops, and the sign-in screen collects a TOTP
+  or recovery code (throttled per account) before anything is issued.
+- **Only verified emails may claim an existing account.** The durable link is
+  the provider's account id; an unverified address may label a new account but
+  is never used to sign into one.
+- **Registration is explicit and gated.** Self-registration must be open, the
+  terms version must match what was shown, and the age gate is enforced with a
+  declared date of birth (providers do not supply one).
+- **Secrets are write-only.** The settings route returns `hasSecret`, never the
+  secret; the public config endpoint returns ids, labels and brand colours only.
+
+Pinned by 11 new `verify:security` rails and 26 unit tests
+(`tests/oauth-providers.test.ts`).
+
+---
+
 ## 5. Residual risk accepted on purpose
 
 - **Four moderate dev-only advisories** (§1).
